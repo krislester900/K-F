@@ -12,10 +12,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Lister les fichiers
+        run: ls -la
+
       - name: Décompresser
         run: |
-          unzip -o "stitch_refonte_baroque_moderne_minimaliste__2_.zip"
-          rm "stitch_refonte_baroque_moderne_minimaliste__2_.zip"
+          find . -name "*.zip" -not -path "./.git/*" | while read -r f; do
+            echo "Décompression de $f"
+            unzip -o "$f" -d "$(dirname "$f")"
+            rm "$f"
+          done
 
       - name: Enregistrer les fichiers
         run: |
