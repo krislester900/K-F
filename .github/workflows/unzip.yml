@@ -1,0 +1,26 @@
+name: Décompresser le zip
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Décompresser
+        run: |
+          unzip -o "stitch_refonte_baroque_moderne_minimaliste__2_.zip"
+          rm "stitch_refonte_baroque_moderne_minimaliste__2_.zip"
+
+      - name: Enregistrer les fichiers
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Zip décompressé"
+          git push
