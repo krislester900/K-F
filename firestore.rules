@@ -1,0 +1,450 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Helper Functions ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.matches('^[a-zA-Z0-9_-]{1,128}$');
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidBannerColor(color) {
+      return color in [
+        'bg-pop-pink',
+        'bg-pop-yellow',
+        'bg-light-secondary-container',
+        'bg-light-primary-container',
+        'bg-light-tertiary-container'
+      ];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'handle', 'bio', 'avatarKey',
+        'bannerColor', 'moodTag', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'displayName', 'handle', 'bio', 'avatarKey',
+        'bannerColor', 'moodTag', 'createdAt', 'updatedAt'
+      ])
+      && data.uid == userId
+      && isValidString(data.displayName, 1, 40)
+      && isValidString(data.handle, 1, 32)
+      && isValidString(data.bio, 0, 160)
+      && isValidString(data.avatarKey, 1, 64)
+      && isValidBannerColor(data.bannerColor)
+      && isValidString(data.moodTag, 0, 32)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateSettings(data, userId) {
+      return data.keys().hasAll([
+        'ownerId', 'email', 'phone', 'theme', 'sounds',
+        'dumpNotifs', 'readReceipts', 'showLoaderOnStart',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'email', 'phone', 'theme', 'sounds',
+        'dumpNotifs', 'readReceipts', 'showLoaderOnStart',
+        'createdAt', 'updatedAt'
+      ])
+      && data.ownerId == userId
+      && isValidString(data.email, 0, 120)
+      && isValidString(data.phone, 0, 30)
+      && data.theme in ['light', 'dark']
+      && data.sounds is bool
+      && data.dumpNotifs is bool
+      && data.readReceipts is bool
+      && data.showLoaderOnStart is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidContact(data) {
+      return data.keys().hasAll([
+        'ownerId', 'name', 'phone', 'avatarKey', 'online',
+        'favorite', 'note', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'name', 'phone', 'avatarKey', 'online',
+        'favorite', 'note', 'createdAt', 'updatedAt'
+      ])
+      && isValidString(data.ownerId, 1, 128)
+      && isValidString(data.name, 1, 40)
+      && isValidString(data.phone, 3, 30)
+      && isValidString(data.avatarKey, 1, 64)
+      && data.online is bool
+      && data.favorite is bool
+      && isValidString(data.note, 0, 80)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSalon(data) {
+      return data.keys().hasAll([
+        'ownerId', 'memberIds', 'name', 'statusText', 'category',
+        'avatarKey', 'memberNames', 'pinned', 'unreadCount',
+        'lastMessageText', 'lastMessageSender', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'memberIds', 'name', 'statusText', 'category',
+        'avatarKey', 'memberNames', 'pinned', 'unreadCount',
+        'lastMessageText', 'lastMessageSender', 'createdAt', 'updatedAt'
+      ])
+      && isValidString(data.ownerId, 1, 128)
+      && data.memberIds is list
+      && data.memberIds.size() >= 1
+      && data.memberIds.size() <= 20
+      && data.ownerId in data.memberIds
+      && isValidString(data.name, 1, 60)
+      && isValidString(data.statusText, 0, 80)
+      && data.category in ['direct', 'group']
+      && isValidString(data.avatarKey, 1, 64)
+      && data.memberNames is list
+      && data.memberNames.size() <= 20
+      && data.pinned is bool
+      && data.unreadCount is int
+      && data.unreadCount >= 0
+      && data.unreadCount <= 999
+      && isValidString(data.lastMessageText, 0, 200)
+      && isValidString(data.lastMessageSender, 0, 40)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isSalonMember(salonId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/salons/$(salonId))
+        && (
+          get(/databases/$(database)/documents/salons/$(salonId)).data.ownerId == request.auth.uid
+          || request.auth.uid in get(/databases/$(database)/documents/salons/$(salonId)).data.memberIds
+        );
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll([
+        'ownerId', 'senderName', 'senderAvatarKey', 'type', 'text',
+        'stickerTag', 'stickerFrameClass', 'stickerImgKey',
+        'audioDurationSec', 'readByOwner', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'senderName', 'senderAvatarKey', 'type', 'text',
+        'stickerTag', 'stickerFrameClass', 'stickerImgKey',
+        'audioDurationSec', 'readByOwner', 'createdAt'
+      ])
+      && isValidString(data.ownerId, 1, 128)
+      && isValidString(data.senderName, 1, 40)
+      && isValidString(data.senderAvatarKey, 1, 64)
+      && data.type in ['text', 'sticker', 'audio']
+      && isValidString(data.text, 0, 1000)
+      && isValidString(data.stickerTag, 0, 24)
+      && isValidString(data.stickerFrameClass, 0, 48)
+      && isValidString(data.stickerImgKey, 0, 64)
+      && data.audioDurationSec is int
+      && data.audioDurationSec >= 0
+      && data.audioDurationSec <= 300
+      && data.readByOwner is bool
+      && data.createdAt is timestamp;
+    }
+
+    function isValidDump(data) {
+      return data.keys().hasAll([
+        'ownerId', 'authorName', 'authorAvatarKey', 'kind', 'text',
+        'mediaKey', 'accentClass', 'likesCount', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'authorName', 'authorAvatarKey', 'kind', 'text',
+        'mediaKey', 'accentClass', 'likesCount', 'createdAt', 'updatedAt'
+      ])
+      && isValidString(data.ownerId, 1, 128)
+      && isValidString(data.authorName, 1, 40)
+      && isValidString(data.authorAvatarKey, 1, 64)
+      && data.kind in ['note', 'photo', 'mood', 'track']
+      && isValidString(data.text, 1, 280)
+      && isValidString(data.mediaKey, 0, 64)
+      && isValidString(data.accentClass, 1, 48)
+      && data.likesCount is int
+      && data.likesCount >= 0
+      && data.likesCount <= 100000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSticker(data) {
+      return data.keys().hasAll([
+        'ownerId', 'creatorName', 'tag', 'frameClass', 'imgKey',
+        'shape', 'rotation', 'isPublic', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'creatorName', 'tag', 'frameClass', 'imgKey',
+        'shape', 'rotation', 'isPublic', 'createdAt'
+      ])
+      && isValidString(data.ownerId, 1, 128)
+      && isValidString(data.creatorName, 1, 40)
+      && isValidString(data.tag, 1, 24)
+      && isValidString(data.frameClass, 1, 48)
+      && isValidString(data.imgKey, 1, 64)
+      && data.shape in ['rounded', 'circle', 'badge']
+      && data.rotation is int
+      && data.rotation >= -15
+      && data.rotation <= 15
+      && data.isPublic is bool
+      && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Public Pop Street identity (no PII)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.uid is string;
+      allow create: if isEmailVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(request.resource.data, userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'handle', 'bio', 'avatarKey', 'bannerColor', 'moodTag', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      // Private PII & User Preferences (strictly owner-only)
+      match /private/{docId} {
+        allow get: if isOwner(userId) && docId == 'settings';
+        allow list: if false;
+        allow create: if isEmailVerified()
+          && isOwner(userId)
+          && docId == 'settings'
+          && isValidPrivateSettings(request.resource.data, userId)
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isEmailVerified()
+          && isOwner(userId)
+          && docId == 'settings'
+          && isValidPrivateSettings(request.resource.data, userId)
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'email', 'phone', 'theme', 'sounds', 'dumpNotifs',
+            'readReceipts', 'showLoaderOnStart', 'updatedAt'
+          ]);
+        allow delete: if isEmailVerified() && isOwner(userId) && docId == 'settings';
+      }
+    }
+
+    // Personal contacts directory
+    match /contacts/{contactId} {
+      allow get: if isSignedIn()
+        && isValidId(contactId)
+        && resource.data.ownerId == request.auth.uid;
+      allow list: if isSignedIn()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isEmailVerified()
+        && isValidId(contactId)
+        && isValidContact(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(contactId)
+        && resource.data.ownerId == request.auth.uid
+        && isValidContact(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'phone', 'avatarKey', 'online', 'favorite', 'note', 'updatedAt'
+        ]);
+      allow delete: if isEmailVerified()
+        && isValidId(contactId)
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Salons & Messages
+    match /salons/{salonId} {
+      allow get: if isSignedIn()
+        && isValidId(salonId)
+        && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberIds);
+      allow list: if isSignedIn()
+        && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberIds);
+      allow create: if isEmailVerified()
+        && isValidId(salonId)
+        && isValidSalon(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(salonId)
+        && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberIds)
+        && isValidSalon(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'name', 'statusText', 'category', 'avatarKey', 'memberIds', 'memberNames',
+          'pinned', 'unreadCount', 'lastMessageText', 'lastMessageSender', 'updatedAt'
+        ]);
+      allow delete: if isEmailVerified()
+        && isValidId(salonId)
+        && resource.data.ownerId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(salonId) && isValidId(messageId) && isSalonMember(salonId);
+        allow list: if isValidId(salonId) && isSalonMember(salonId);
+        allow create: if isEmailVerified()
+          && isValidId(salonId)
+          && isValidId(messageId)
+          && isSalonMember(salonId)
+          && isValidMessage(request.resource.data)
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update: if isEmailVerified()
+          && isValidId(salonId)
+          && isValidId(messageId)
+          && isSalonMember(salonId)
+          && isValidMessage(request.resource.data)
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && (
+            (
+              resource.data.ownerId == request.auth.uid
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readByOwner', 'text'])
+            )
+            ||
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readByOwner'])
+          );
+        allow delete: if isEmailVerified()
+          && isValidId(salonId)
+          && isValidId(messageId)
+          && (
+            resource.data.ownerId == request.auth.uid
+            || (
+              exists(/databases/$(database)/documents/salons/$(salonId))
+              && get(/databases/$(database)/documents/salons/$(salonId)).data.ownerId == request.auth.uid
+            )
+          );
+      }
+    }
+
+    // Community Dump & Statuts wall
+    match /dumps/{dumpId} {
+      allow get: if isSignedIn() && isValidId(dumpId) && resource.data.ownerId is string;
+      allow list: if isSignedIn() && resource.data.ownerId is string;
+      allow create: if isEmailVerified()
+        && isValidId(dumpId)
+        && isValidDump(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.likesCount == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(dumpId)
+        && isValidDump(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            resource.data.ownerId == request.auth.uid
+            && request.resource.data.likesCount == resource.data.likesCount
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'kind', 'text', 'mediaKey', 'accentClass', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && (
+              (
+                request.resource.data.likesCount == resource.data.likesCount + 1
+                && !exists(/databases/$(database)/documents/dumps/$(dumpId)/likes/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/dumps/$(dumpId)/likes/$(request.auth.uid))
+              )
+              ||
+              (
+                request.resource.data.likesCount == resource.data.likesCount - 1
+                && exists(/databases/$(database)/documents/dumps/$(dumpId)/likes/$(request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/dumps/$(dumpId)/likes/$(request.auth.uid))
+              )
+            )
+          )
+        );
+      allow delete: if isEmailVerified()
+        && isValidId(dumpId)
+        && resource.data.ownerId == request.auth.uid;
+
+      match /likes/{likeUserId} {
+        allow get: if isSignedIn() && isValidId(dumpId) && isValidId(likeUserId);
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isEmailVerified()
+          && isValidId(dumpId)
+          && isOwner(likeUserId)
+          && request.resource.data.keys().hasAll(['ownerId', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['ownerId', 'createdAt'])
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isEmailVerified()
+          && isValidId(dumpId)
+          && isOwner(likeUserId);
+      }
+    }
+
+    // Sticker Studio Pack
+    match /stickers/{stickerId} {
+      allow get: if isSignedIn()
+        && isValidId(stickerId)
+        && (resource.data.ownerId == request.auth.uid || resource.data.isPublic == true);
+      allow list: if isSignedIn()
+        && (resource.data.ownerId == request.auth.uid || resource.data.isPublic == true);
+      allow create: if isEmailVerified()
+        && isValidId(stickerId)
+        && isValidSticker(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(stickerId)
+        && resource.data.ownerId == request.auth.uid
+        && isValidSticker(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'tag', 'frameClass', 'imgKey', 'shape', 'rotation', 'isPublic'
+        ]);
+      allow delete: if isEmailVerified()
+        && isValidId(stickerId)
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

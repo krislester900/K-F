@@ -1,0 +1,234 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Identité publique Pop Street d'un utilisateur (sans données personnelles sensibles).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "handle": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 160 },
+        "avatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "bannerColor": {
+          "type": "string",
+          "enum": [
+            "bg-pop-pink",
+            "bg-pop-yellow",
+            "bg-light-secondary-container",
+            "bg-light-primary-container",
+            "bg-light-tertiary-container"
+          ]
+        },
+        "moodTag": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "handle", "bio", "avatarKey", "bannerColor", "moodTag", "createdAt", "updatedAt"]
+    },
+    "UserPrivateSettings": {
+      "title": "UserPrivateSettings",
+      "description": "Données privées de contact et préférences applicatives de l'utilisateur.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 0, "maxLength": 30 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "sounds": { "type": "boolean" },
+        "dumpNotifs": { "type": "boolean" },
+        "readReceipts": { "type": "boolean" },
+        "showLoaderOnStart": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "phone", "theme", "sounds", "dumpNotifs", "readReceipts", "showLoaderOnStart", "createdAt", "updatedAt"]
+    },
+    "Contact": {
+      "title": "Contact",
+      "description": "Contact personnel enregistré dans le répertoire d'un utilisateur.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "phone": { "type": "string", "minLength": 3, "maxLength": 30 },
+        "avatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "online": { "type": "boolean" },
+        "favorite": { "type": "boolean" },
+        "note": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "phone", "avatarKey", "online", "favorite", "note", "createdAt", "updatedAt"]
+    },
+    "Salon": {
+      "title": "Salon",
+      "description": "Salon de discussion direct ou groupe multi-membres.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberIds": { "type": "array", "items": { "type": "string" } },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "statusText": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["direct", "group"] },
+        "avatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "memberNames": { "type": "array", "items": { "type": "string" } },
+        "pinned": { "type": "boolean" },
+        "unreadCount": { "type": "integer", "minimum": 0, "maximum": 999 },
+        "lastMessageText": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "lastMessageSender": { "type": "string", "minLength": 0, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "memberIds",
+        "name",
+        "statusText",
+        "category",
+        "avatarKey",
+        "memberNames",
+        "pinned",
+        "unreadCount",
+        "lastMessageText",
+        "lastMessageSender",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SalonMessage": {
+      "title": "SalonMessage",
+      "description": "Message texte, sticker ou note vocale dans un salon.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "senderAvatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "type": { "type": "string", "enum": ["text", "sticker", "audio"] },
+        "text": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "stickerTag": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "stickerFrameClass": { "type": "string", "minLength": 0, "maxLength": 48 },
+        "stickerImgKey": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "audioDurationSec": { "type": "integer", "minimum": 0, "maximum": 300 },
+        "readByOwner": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "senderName",
+        "senderAvatarKey",
+        "type",
+        "text",
+        "stickerTag",
+        "stickerFrameClass",
+        "stickerImgKey",
+        "audioDurationSec",
+        "readByOwner",
+        "createdAt"
+      ]
+    },
+    "Dump": {
+      "title": "Dump",
+      "description": "Publication éphémère sur le mur Dump & Statuts.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorAvatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "kind": { "type": "string", "enum": ["note", "photo", "mood", "track"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 280 },
+        "mediaKey": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "accentClass": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "likesCount": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "authorName",
+        "authorAvatarKey",
+        "kind",
+        "text",
+        "mediaKey",
+        "accentClass",
+        "likesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DumpLike": {
+      "title": "DumpLike",
+      "description": "Marqueur atomique de réaction éclair d'un utilisateur sur un dump.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "createdAt"]
+    },
+    "Sticker": {
+      "title": "Sticker",
+      "description": "Sticker personnalisé créé dans le Studio de Stickers.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "tag": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "frameClass": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "imgKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "shape": { "type": "string", "enum": ["rounded", "circle", "badge"] },
+        "rotation": { "type": "integer", "minimum": -15, "maximum": 15 },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "creatorName",
+        "tag",
+        "frameClass",
+        "imgKey",
+        "shape",
+        "rotation",
+        "isPublic",
+        "createdAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil public Pop Street d'un utilisateur."
+    },
+    "/users/{userId}/private/settings": {
+      "schema": { "$ref": "#/entities/UserPrivateSettings" },
+      "description": "Paramètres privés, email et téléphone du propriétaire."
+    },
+    "/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/Contact" },
+      "description": "Contacts enregistrés par l'utilisateur."
+    },
+    "/salons/{salonId}": {
+      "schema": { "$ref": "#/entities/Salon" },
+      "description": "Salons de discussion privés ou groupes."
+    },
+    "/salons/{salonId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SalonMessage" },
+      "description": "Flux des messages d'un salon."
+    },
+    "/dumps/{dumpId}": {
+      "schema": { "$ref": "#/entities/Dump" },
+      "description": "Publications du mur Dump & Statuts."
+    },
+    "/dumps/{dumpId}/likes/{likeUserId}": {
+      "schema": { "$ref": "#/entities/DumpLike" },
+      "description": "Réactions éclair par utilisateur sur un dump."
+    },
+    "/stickers/{stickerId}": {
+      "schema": { "$ref": "#/entities/Sticker" },
+      "description": "Stickers personnalisés créés dans le studio."
+    }
+  }
+}
