@@ -8,6 +8,7 @@ import {
   getDocs,
   increment,
   limit,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -342,6 +343,7 @@ export async function createSalon(
     statusText: string;
     category: "direct" | "group";
     avatarKey: string;
+    photoDataUrl?: string;
     memberNames: string[];
   }
 ): Promise<string> {
@@ -353,6 +355,7 @@ export async function createSalon(
       statusText: clampStr(input.statusText, FIELD_LIMITS.salonStatusMax) || "En ligne",
       category: input.category,
       avatarKey: clampStr(input.avatarKey, 64) || "kris-mascot",
+      photoDataUrl: (input.photoDataUrl || "").slice(0, 35000),
       memberNames: input.memberNames.slice(0, 20),
       watcherNames: [],
       pinned: false,
@@ -401,6 +404,32 @@ export async function deleteSalon(salonId: string): Promise<void> {
     await deleteDoc(doc(db, "salons", salonId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `salons/${salonId}`);
+  }
+}
+
+export async function fetchRecentSalonMessages(
+  salonId: string,
+  maxItems = 6
+): Promise<Array<{ id: string; senderName: string; text: string; type: string; createdAtMs: number }>> {
+  const msgPath = `salons/${salonId}/messages`;
+  try {
+    const q = query(collection(db, msgPath), orderBy("createdAt", "desc"), limit(Math.max(1, Math.min(12, maxItems))));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data() as Record<string, unknown>;
+        const ts = data.createdAt as { toMillis?: () => number } | undefined;
+        return {
+          id: d.id,
+          senderName: typeof data.senderName === "string" ? data.senderName : "Membre",
+          text: typeof data.text === "string" ? data.text : "",
+          type: typeof data.type === "string" ? data.type : "text",
+          createdAtMs: ts?.toMillis?.() ?? 0
+        };
+      })
+      .reverse();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, msgPath);
   }
 }
 

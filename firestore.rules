@@ -130,7 +130,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'ownerId', 'memberIds', 'name', 'statusText', 'category',
-        'avatarKey', 'memberNames', 'watcherNames', 'pinned', 'unreadCount',
+        'avatarKey', 'photoDataUrl', 'memberNames', 'watcherNames', 'pinned', 'unreadCount',
         'lastMessageText', 'lastMessageSender', 'createdAt', 'updatedAt'
       ])
       && isValidString(data.ownerId, 1, 128)
@@ -142,6 +142,7 @@ service cloud.firestore {
       && isValidString(data.statusText, 0, 80)
       && data.category in ['direct', 'group']
       && isValidString(data.avatarKey, 1, 64)
+      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
       && data.memberNames is list
       && data.memberNames.size() <= 20
       && (!('watcherNames' in data) || (data.watcherNames is list && data.watcherNames.size() <= 20))

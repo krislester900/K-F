@@ -1,7 +1,9 @@
 import {
   Bell,
   BellOff,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Moon,
   Music,
   Palette,
@@ -14,7 +16,7 @@ import {
   UserPlus,
   X
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import type { AppScreen } from "../types/models";
@@ -48,6 +50,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     toastMessage,
     triggerPopSound
   } = useApp();
+  const [youtubeDockExpanded, setYoutubeDockExpanded] = useState(false);
 
   const totalUnread = salons.reduce((acc, s) => acc + (s.unreadCount || 0), 0);
   const avatarSrc = resolveAvatarSrc(profile?.avatarKey, profile?.photoDataUrl);
@@ -240,34 +243,48 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Full-Screen Timed Story Viewer */}
       <StoryViewerModal />
 
-      {/* Full-Screen Timed Story Viewer */}
-      <StoryViewerModal />
-
       {/* Docked YouTube Thought Music Mini-Player */}
       {activeYoutubeTrack && (
         <aside
           aria-label="Lecteur YouTube de la bulle de pensée"
-          className="fixed bottom-16 left-3 right-3 sm:left-auto sm:w-80 lg:bottom-5 lg:right-5 z-40 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline pop-shadow p-2.5 flex items-center gap-2.5"
+          className={`fixed z-40 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline pop-shadow p-2.5 flex items-start gap-2.5 transition-all ${
+            youtubeDockExpanded
+              ? "bottom-16 left-3 right-3 sm:left-auto sm:w-[22rem] lg:bottom-5 lg:right-5"
+              : "bottom-16 left-3 right-3 sm:left-auto sm:w-80 lg:bottom-5 lg:right-5"
+          }`}
         >
-          <div className="w-16 h-12 rounded-md overflow-hidden border-2 border-light-on-background bg-black shrink-0 relative">
-            {activeYoutubeTrack.paused ? (
-              <img
-                src={getYoutubeThumbnailUrl(activeYoutubeTrack.videoId)}
-                alt={activeYoutubeTrack.title}
-                className="w-full h-full object-cover opacity-80"
-              />
-            ) : (
+          <div
+            className={`rounded-md overflow-hidden border-2 border-light-on-background bg-black shrink-0 relative transition-all ${
+              youtubeDockExpanded ? "w-36 h-24 sm:w-40 sm:h-24" : "w-16 h-12"
+            }`}
+          >
+            <img
+              src={getYoutubeThumbnailUrl(activeYoutubeTrack.videoId)}
+              alt={activeYoutubeTrack.title}
+              className={`w-full h-full object-cover ${activeYoutubeTrack.paused ? "opacity-70" : "opacity-85"}`}
+              loading="lazy"
+              decoding="async"
+            />
+            {!activeYoutubeTrack.paused && !youtubeDockExpanded && (
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                <span className="w-7 h-7 rounded-full bg-pop-yellow/95 border border-light-on-background flex items-center justify-center">
+                  <Play className="w-3.5 h-3.5 text-light-on-background" fill="currentColor" />
+                </span>
+              </div>
+            )}
+            {!activeYoutubeTrack.paused && (
               <iframe
                 key={`${activeYoutubeTrack.playKey}-${activeYoutubeTrack.videoId}`}
                 src={buildYoutubeEmbedUrl(activeYoutubeTrack.videoId)}
                 title={activeYoutubeTrack.title}
                 allow="autoplay; encrypted-media; picture-in-picture"
-                className="w-full h-full border-0"
+                className={youtubeDockExpanded ? "absolute inset-0 w-full h-full border-0" : "absolute -left-[9999px] top-0 w-1 h-1 opacity-0 pointer-events-none border-0"}
+                referrerPolicy="strict-origin-when-cross-origin"
               />
             )}
           </div>
 
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0 py-0.5">
             <div className="flex items-center gap-1 text-[10px] font-label uppercase text-light-primary dark:text-dark-primary font-bold">
               <Music className="w-3 h-3 shrink-0" />
               <span className="truncate">
@@ -275,9 +292,21 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             </div>
             <div className="font-title text-xs font-bold truncate">{activeYoutubeTrack.title}</div>
+            <div className="font-label text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant mt-0.5">
+              {youtubeDockExpanded ? "Mini-vidéo affichée" : "Son en arrière-plan (vidéo masquée)"}
+            </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1 shrink-0 self-center">
+            <button
+              type="button"
+              onClick={() => setYoutubeDockExpanded((v) => !v)}
+              aria-label={youtubeDockExpanded ? "Masquer la vidéo" : "Afficher la vidéo"}
+              title={youtubeDockExpanded ? "Masquer la vidéo" : "Afficher la vidéo"}
+              className="w-9 h-9 rounded-md bg-light-surface-container-high dark:bg-dark-surface-container-high border-2 border-light-on-background dark:border-dark-outline flex items-center justify-center cursor-pointer"
+            >
+              {youtubeDockExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
             <button
               type="button"
               onClick={toggleYoutubePause}

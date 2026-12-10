@@ -218,11 +218,72 @@
   contain-intrinsic-size: 1px 140px;
 }
 
+@keyframes thoughtCloudFloat {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -2px, 0); }
+}
+
+@keyframes thoughtPuffPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.2);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  55% {
+    opacity: 0.95;
+    transform: translate3d(0, -3px, 0) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.35);
+  }
+}
+
+@keyframes thoughtBurst {
+  0% {
+    opacity: 0;
+    transform: scale(0.4) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+    transform: scale(1) rotate(8deg);
+  }
+  60% {
+    opacity: 0.9;
+    transform: scale(1.15) rotate(-6deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.2) rotate(12deg);
+  }
+}
+
+.thought-cloud-float {
+  animation: thoughtCloudFloat 2.8s ease-in-out infinite;
+}
+
+.thought-puff-pop {
+  animation: thoughtPuffPop 2.4s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+}
+
+.thought-burst {
+  animation: thoughtBurst 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+
 @media (prefers-reduced-motion: reduce) {
   .persona-backdrop-in,
   .persona-item-in,
-  .persona-composer-in {
-    animation: none;
-    opacity: 1;
+  .persona-composer-in,
+  .thought-cloud-float,
+  .thought-puff-pop,
+  .thought-burst,
+  .soft-fade-up,
+  .modal-sheet-in {
+    animation: none !important;
+    opacity: 1 !important;
   }
 }

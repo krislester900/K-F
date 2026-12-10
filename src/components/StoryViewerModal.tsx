@@ -311,6 +311,8 @@ export function StoryViewerModal() {
               <img
                 src={resolveAvatarSrc(currentGroup.authorAvatarKey, currentGroup.photoDataUrl)}
                 alt={currentGroup.authorName}
+                loading="eager"
+                decoding="async"
                 className="w-10 h-10 rounded-full object-cover border-2 border-[#120b09] bg-white"
               />
             </div>
@@ -429,6 +431,8 @@ export function StoryViewerModal() {
             <img
               src={currentStory.posterDataUrl || resolveAvatarSrc(currentStory.mediaKey)}
               alt={currentStory.text}
+              loading="eager"
+              decoding="async"
               className="w-full h-full object-contain"
             />
             {currentStory.text && (
@@ -444,6 +448,8 @@ export function StoryViewerModal() {
             <img
               src={getYoutubeThumbnailUrl(ytVideoId)}
               alt={currentStory.text}
+              loading="lazy"
+              decoding="async"
               className="w-full h-44 rounded-xl object-cover border-2 border-light-on-background"
             />
             <div className="flex flex-col gap-1">

@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   AtSign,
+  Camera,
   CheckCheck,
   Cloud,
   Mic,
@@ -31,9 +32,11 @@ import {
   createSalon,
   deleteSalon,
   deleteSalonMessage,
+  fetchRecentSalonMessages,
   sendSalonMessage,
   updateSalonMeta
 } from "../services/firestoreService";
+import { compressImageFileToDataUrl } from "../utils/device";
 import { FIELD_LIMITS, type PersonBubbleProfile, type SalonMessage, type Sticker } from "../types/models";
 import {
   createVoiceRecorderSession,
@@ -85,8 +88,14 @@ export function SalonScreen() {
   const [showNewGroupModal, setShowNewGroupModal] = useState(false);
   const [groupTitle, setGroupTitle] = useState("");
   const [groupAvatarKey, setGroupAvatarKey] = useState("street-crew");
+  const [groupPhotoDataUrl, setGroupPhotoDataUrl] = useState("");
   const [groupMembers, setGroupMembers] = useState<string[]>([]);
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [peekSalonId, setPeekSalonId] = useState<string | null>(null);
+  const [peekMessages, setPeekMessages] = useState<Array<{ id: string; senderName: string; text: string; type: string }>>([]);
+  const [peekLoading, setPeekLoading] = useState(false);
+  const peekTimerRef = useRef<number | null>(null);
+  const peekSuppressClickRef = useRef(false);
 
   // Real Voice Note Recorder & Playback State
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
@@ -160,6 +169,7 @@ export function SalonScreen() {
       recorderRef.current?.cancel();
       callMeterCleanupRef.current?.();
       callStreamRef.current?.getTracks().forEach((t) => t.stop());
+      if (peekTimerRef.current) window.clearTimeout(peekTimerRef.current);
     };
   }, []);
 
@@ -250,7 +260,45 @@ export function SalonScreen() {
     triggerPopSound("tap");
   };
 
+  const closePeek = () => {
+    if (peekTimerRef.current) {
+      window.clearTimeout(peekTimerRef.current);
+      peekTimerRef.current = null;
+    }
+    setPeekSalonId(null);
+    setPeekMessages([]);
+    setPeekLoading(false);
+  };
+
+  const openPeek = async (salonId: string) => {
+    setPeekSalonId(salonId);
+    setPeekLoading(true);
+    setPeekMessages([]);
+    peekSuppressClickRef.current = true;
+    const items = await fetchRecentSalonMessages(salonId, 6);
+    setPeekMessages(items.map(({ id, senderName, text, type }) => ({ id, senderName, text, type })));
+    setPeekLoading(false);
+  };
+
+  const startPeekPress = (salonId: string) => {
+    if (peekTimerRef.current) window.clearTimeout(peekTimerRef.current);
+    peekTimerRef.current = window.setTimeout(() => {
+      void openPeek(salonId);
+    }, 420);
+  };
+
+  const cancelPeekPress = () => {
+    if (peekTimerRef.current) {
+      window.clearTimeout(peekTimerRef.current);
+      peekTimerRef.current = null;
+    }
+  };
+
   const handleSelectSalon = (id: string) => {
+    if (peekSuppressClickRef.current) {
+      peekSuppressClickRef.current = false;
+      return;
+    }
     setActiveSalonId(id);
     setMobileShowChat(true);
     setConfirmDeleteSalon(false);
@@ -501,6 +549,17 @@ export function SalonScreen() {
     await updateSalonMeta(activeSalon.id, { watcherNames: next });
   };
 
+  const handleGroupPhotoUpload = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setGroupPhotoDataUrl(dataUrl);
+      triggerPopSound("tap");
+    } catch {
+      showToast("Impossible de lire cette image.");
+    }
+  };
+
   const handleCreateQuickGroup = async () => {
     if (!user || !groupTitle.trim() || creatingGroup) return;
     setCreatingGroup(true);
@@ -511,6 +570,7 @@ export function SalonScreen() {
         statusText: members.length > 0 ? `${members.length} membre${members.length > 1 ? "s" : ""}` : "Groupe ouvert",
         category: "group",
         avatarKey: groupAvatarKey,
+        photoDataUrl: groupPhotoDataUrl,
         memberNames: members
       });
       setActiveSalonId(id);
@@ -518,6 +578,7 @@ export function SalonScreen() {
       setShowNewGroupModal(false);
       setGroupTitle("");
       setGroupMembers([]);
+      setGroupPhotoDataUrl("");
       triggerPopSound("sticker");
       showToast("Groupe créé !");
     } finally {
@@ -916,38 +977,100 @@ export function SalonScreen() {
             ) : (
               filteredSalons.map((s) => {
                 const selected = activeSalon?.id === s.id;
+                const peeking = peekSalonId === s.id;
                 return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => handleSelectSalon(s.id)}
-                    className={`w-full p-2.5 rounded-md border-2 text-left flex items-center gap-3 transition-colors cursor-pointer ${
-                      selected
-                        ? "bg-pop-yellow text-light-on-background border-light-on-background"
-                        : "bg-transparent border-transparent hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
-                    }`}
-                  >
-                    <img
-                      src={resolveAvatarSrc(s.avatarKey)}
-                      alt={s.name}
-                      className="w-10 h-10 rounded-md object-cover border-2 border-light-on-background shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-title font-bold text-sm truncate">{s.name}</span>
-                        {s.pinned && <Star className="w-3 h-3 shrink-0" fill="currentColor" />}
+                  <div key={s.id} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSalon(s.id)}
+                      onPointerDown={() => startPeekPress(s.id)}
+                      onPointerUp={cancelPeekPress}
+                      onPointerLeave={cancelPeekPress}
+                      onPointerCancel={cancelPeekPress}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        void openPeek(s.id);
+                      }}
+                      className={`w-full p-2.5 rounded-md border-2 text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                        selected
+                          ? "bg-pop-yellow text-light-on-background border-light-on-background"
+                          : "bg-transparent border-transparent hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
+                      }`}
+                    >
+                      <img
+                        src={resolveAvatarSrc(s.avatarKey, s.photoDataUrl)}
+                        alt={s.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-10 h-10 rounded-md object-cover border-2 border-light-on-background shrink-0"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-title font-bold text-sm truncate">{s.name}</span>
+                          {s.pinned && <Star className="w-3 h-3 shrink-0" fill="currentColor" />}
+                        </div>
+                        <p
+                          className={`font-body text-xs truncate ${
+                            selected
+                              ? "text-light-on-background/80"
+                              : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                          }`}
+                        >
+                          {s.lastMessageText || s.statusText || "Nouveau salon"}
+                        </p>
+                        <p className={`mt-0.5 font-label text-[9px] uppercase tracking-wide ${selected ? "text-light-on-background/70" : "text-light-on-surface-variant/80"}`}>
+                          Maintenir pour aperçu
+                        </p>
                       </div>
-                      <p
-                        className={`font-body text-xs truncate ${
-                          selected
-                            ? "text-light-on-background/80"
-                            : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
-                        }`}
-                      >
-                        {s.lastMessageText || s.statusText || "Nouveau salon"}
-                      </p>
-                    </div>
-                  </button>
+                    </button>
+
+                    {peeking && (
+                      <div className="absolute left-2 right-2 top-[calc(100%+6px)] z-30 rounded-lg border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-2.5 pop-shadow-sm modal-sheet-in">
+                        <div className="flex items-center justify-between gap-2 mb-2">
+                          <div className="min-w-0">
+                            <p className="font-label text-[10px] uppercase text-light-primary dark:text-dark-primary font-bold">Aperçu rapide</p>
+                            <p className="font-title text-xs font-bold truncate">{s.name}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={closePeek}
+                            className="w-7 h-7 rounded-sm border border-light-on-background/50 flex items-center justify-center cursor-pointer"
+                            aria-label="Fermer l'aperçu"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <div className="max-h-40 overflow-y-auto flex flex-col gap-1.5 pr-1">
+                          {peekLoading ? (
+                            <p className="font-body text-[11px] text-light-on-surface-variant">Chargement...</p>
+                          ) : peekMessages.length === 0 ? (
+                            <p className="font-body text-[11px] text-light-on-surface-variant">Aucun message pour le moment.</p>
+                          ) : (
+                            peekMessages.map((m) => (
+                              <div key={m.id} className="rounded-md border border-light-outline-variant/70 bg-light-surface-container-low dark:bg-dark-surface-container px-2 py-1.5">
+                                <p className="font-label text-[9px] uppercase text-light-on-surface-variant truncate">{m.senderName}</p>
+                                <p className="font-body text-[11px] leading-snug line-clamp-2">
+                                  {m.type === "audio" ? "🎤 Note vocale" : m.type === "sticker" ? "🖼️ Sticker" : m.type === "thought" ? `💭 ${m.text}` : m.text || "..."}
+                                </p>
+                              </div>
+                            ))
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closePeek();
+                            handleSelectSalon(s.id);
+                          }}
+                          className="mt-2 w-full min-h-[34px] px-2 py-1.5 rounded-md bg-pop-yellow text-light-on-background border border-light-on-background font-label text-[10px] uppercase font-bold cursor-pointer"
+                        >
+                          Ouvrir la conversation
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })
             )}
@@ -1646,19 +1769,33 @@ export function SalonScreen() {
               className="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
             />
 
-            <div className="flex items-center gap-2 overflow-x-auto">
-              {ARTWORK_CATALOG.slice(0, 6).map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setGroupAvatarKey(item.key)}
-                  className={`w-10 h-10 rounded-md overflow-hidden border-2 shrink-0 cursor-pointer ${
-                    groupAvatarKey === item.key ? "border-light-primary ring-2 ring-pop-yellow" : "border-light-on-background/40"
-                  }`}
-                >
-                  <img src={item.src} alt={item.label} className="w-full h-full object-cover" />
-                </button>
-              ))}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2 overflow-x-auto">
+                {ARTWORK_CATALOG.slice(0, 6).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setGroupAvatarKey(item.key);
+                      setGroupPhotoDataUrl("");
+                    }}
+                    className={`w-10 h-10 rounded-md overflow-hidden border-2 shrink-0 cursor-pointer ${
+                      groupAvatarKey === item.key && !groupPhotoDataUrl ? "border-light-primary ring-2 ring-pop-yellow" : "border-light-on-background/40"
+                    }`}
+                  >
+                    <img src={item.src} alt={item.label} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+                <label className={`w-10 h-10 rounded-md border-2 border-dashed flex items-center justify-center shrink-0 cursor-pointer ${groupPhotoDataUrl ? "border-light-primary bg-pop-yellow/20" : "border-light-on-background/50 bg-light-surface-container-low"}`} title="Ajouter une photo de profil du groupe">
+                  {groupPhotoDataUrl ? (
+                    <img src={groupPhotoDataUrl} alt="Photo groupe" className="w-full h-full object-cover rounded-[6px]" />
+                  ) : (
+                    <Camera className="w-4 h-4" />
+                  )}
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => void handleGroupPhotoUpload(e.target.files?.[0])} />
+                </label>
+              </div>
+              <p className="font-label text-[10px] uppercase text-light-on-surface-variant">Icône ou photo perso pour le groupe</p>
             </div>
 
             {contacts.length > 0 && (

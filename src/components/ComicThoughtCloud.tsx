@@ -63,7 +63,7 @@ export function ComicThoughtCloud({
       } mb-1`}
     >
       {/* Comic Cloud Body with scalloped puffs */}
-      <div className="relative pt-1.5">
+      <div className="relative pt-1.5 thought-cloud-float">
         {/* Top comic cloud bumps */}
         <span
           aria-hidden="true"
@@ -77,6 +77,10 @@ export function ComicThoughtCloud({
           aria-hidden="true"
           className={`absolute top-0.5 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full border-2 ${borderColor} ${cloudSurface}`}
         />
+
+        {/* Pop sparkle animation (soft, in design colors) */}
+        <span aria-hidden="true" className="absolute -top-2 -right-1 text-pop-pink text-[10px] font-bold thought-burst pointer-events-none">✦</span>
+        <span aria-hidden="true" className="absolute -top-1 -left-1 text-light-primary dark:text-dark-primary text-[9px] font-bold thought-burst pointer-events-none" style={{ animationDelay: "0.9s" }}>✦</span>
 
         {/* Cloud main bubble */}
         <div
@@ -126,14 +130,21 @@ export function ComicThoughtCloud({
         </div>
       </div>
 
-      {/* Descending Comic Thought Trail Dots */}
+      {/* Descending Comic Thought Trail Dots (animated pop cycle) */}
       <span
         aria-hidden="true"
-        className={`mt-0.5 w-2.5 h-2.5 rounded-full border-2 ${borderColor} ${cloudSurface}`}
+        className={`mt-0.5 w-2.5 h-2.5 rounded-full border-2 ${borderColor} ${cloudSurface} thought-puff-pop`}
+        style={{ animationDelay: "0s" }}
       />
       <span
         aria-hidden="true"
-        className={`mt-0.5 w-1.5 h-1.5 rounded-full border ${borderColor} ${cloudSurface}`}
+        className={`mt-0.5 w-1.5 h-1.5 rounded-full border ${borderColor} ${cloudSurface} thought-puff-pop`}
+        style={{ animationDelay: "0.25s" }}
+      />
+      <span
+        aria-hidden="true"
+        className={`mt-0.5 w-1 h-1 rounded-full border ${borderColor} ${cloudSurface} thought-puff-pop`}
+        style={{ animationDelay: "0.5s" }}
       />
     </div>
   );

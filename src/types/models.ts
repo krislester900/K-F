@@ -81,6 +81,7 @@ export interface Salon {
   statusText: string;
   category: "direct" | "group";
   avatarKey: string;
+  photoDataUrl?: string;
   memberNames: string[];
   watcherNames?: string[];
   pinned: boolean;

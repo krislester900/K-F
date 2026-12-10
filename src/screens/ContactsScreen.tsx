@@ -61,6 +61,7 @@ export function ContactsScreen() {
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupAvatarKey, setGroupAvatarKey] = useState("street-crew");
+  const [groupPhotoDataUrl, setGroupPhotoDataUrl] = useState("");
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [creatingGroup, setCreatingGroup] = useState(false);
 
@@ -221,6 +222,17 @@ export function ContactsScreen() {
     );
   };
 
+  const handleGroupPhotoUpload = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setGroupPhotoDataUrl(dataUrl);
+      triggerPopSound("tap");
+    } catch {
+      showToast("Impossible de lire cette image.");
+    }
+  };
+
   const handleCreateGroup = async () => {
     if (!user || !groupName.trim() || creatingGroup) return;
     setCreatingGroup(true);
@@ -231,12 +243,14 @@ export function ContactsScreen() {
         statusText: `${Math.max(1, members.length)} membre${members.length > 1 ? "s" : ""}`,
         category: "group",
         avatarKey: groupAvatarKey,
+        photoDataUrl: groupPhotoDataUrl,
         memberNames: members
       });
       setActiveSalonId(salonId);
       setShowGroupModal(false);
       setGroupName("");
       setSelectedMembers([]);
+      setGroupPhotoDataUrl("");
       triggerPopSound("sticker");
       showToast(`Groupe créé !`);
       setScreen("salon");
@@ -665,21 +679,31 @@ export function ContactsScreen() {
               className="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
             />
 
-            <div className="flex items-center gap-2 overflow-x-auto">
-              {ARTWORK_CATALOG.slice(0, 7).map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setGroupAvatarKey(item.key)}
-                  className={`w-9 h-9 rounded-md overflow-hidden border-2 shrink-0 cursor-pointer ${
-                    groupAvatarKey === item.key
-                      ? "border-light-primary ring-2 ring-pop-yellow"
-                      : "border-light-on-background/40"
-                  }`}
-                >
-                  <img src={item.src} alt={item.label} className="w-full h-full object-cover" />
-                </button>
-              ))}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2 overflow-x-auto">
+                {ARTWORK_CATALOG.slice(0, 7).map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setGroupAvatarKey(item.key);
+                      setGroupPhotoDataUrl("");
+                    }}
+                    className={`w-9 h-9 rounded-md overflow-hidden border-2 shrink-0 cursor-pointer ${
+                      groupAvatarKey === item.key && !groupPhotoDataUrl
+                        ? "border-light-primary ring-2 ring-pop-yellow"
+                        : "border-light-on-background/40"
+                    }`}
+                  >
+                    <img src={item.src} alt={item.label} className="w-full h-full object-cover" />
+                  </button>
+                ))}
+                <label className={`w-9 h-9 rounded-md border-2 border-dashed flex items-center justify-center shrink-0 cursor-pointer ${groupPhotoDataUrl ? "border-light-primary bg-pop-yellow/20" : "border-light-on-background/50 bg-light-surface-container-low"}`} title="Ajouter une photo de profil du groupe">
+                  {groupPhotoDataUrl ? <img src={groupPhotoDataUrl} alt="Photo groupe" className="w-full h-full object-cover rounded-[6px]" /> : <Camera className="w-4 h-4" />}
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => void handleGroupPhotoUpload(e.target.files?.[0])} />
+                </label>
+              </div>
+              <p className="font-label text-[10px] uppercase text-light-on-surface-variant">Icône ou photo perso pour le groupe</p>
             </div>
 
             {candidateMembers.length > 0 && (
