@@ -1,4 +1,5 @@
 import type { Timestamp } from "firebase/firestore";
+import type { ThoughtMusicPreset } from "../utils/musicPlayer";
 
 export type AppScreen =
   | "chargement"
@@ -17,8 +18,9 @@ export type BannerColor =
   | "bg-light-primary-container"
   | "bg-light-tertiary-container";
 
-export type DumpKind = "note" | "photo" | "mood" | "track";
+export type DumpKind = "note" | "photo" | "mood" | "track" | "video";
 export type StickerShape = "rounded" | "circle" | "badge";
+export type FocusMode = "off" | "chill" | "deep";
 
 export interface UserProfile {
   uid: string;
@@ -26,8 +28,12 @@ export interface UserProfile {
   handle: string;
   bio: string;
   avatarKey: string;
+  photoDataUrl?: string;
   bannerColor: BannerColor;
   moodTag: string;
+  thoughtText?: string;
+  thoughtMusicTitle?: string;
+  thoughtMusicPreset?: ThoughtMusicPreset;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -41,6 +47,9 @@ export interface UserPrivateSettings {
   dumpNotifs: boolean;
   readReceipts: boolean;
   showLoaderOnStart: boolean;
+  focusMode?: FocusMode;
+  keepScreenAwake?: boolean;
+  pushNotificationsEnabled?: boolean;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -51,9 +60,13 @@ export interface Contact {
   name: string;
   phone: string;
   avatarKey: string;
+  photoDataUrl?: string;
   online: boolean;
   favorite: boolean;
   note: string;
+  thoughtText?: string;
+  thoughtMusicTitle?: string;
+  thoughtMusicPreset?: ThoughtMusicPreset;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -67,6 +80,7 @@ export interface Salon {
   category: "direct" | "group";
   avatarKey: string;
   memberNames: string[];
+  watcherNames?: string[];
   pinned: boolean;
   unreadCount: number;
   lastMessageText: string;
@@ -80,12 +94,14 @@ export interface SalonMessage {
   ownerId: string;
   senderName: string;
   senderAvatarKey: string;
-  type: "text" | "sticker" | "audio";
+  type: "text" | "sticker" | "audio" | "thought";
   text: string;
   stickerTag: string;
   stickerFrameClass: string;
   stickerImgKey: string;
   audioDurationSec: number;
+  audioDataUrl?: string;
+  mentions?: string[];
   readByOwner: boolean;
   createdAt?: Timestamp;
 }
@@ -98,6 +114,9 @@ export interface Dump {
   kind: DumpKind;
   text: string;
   mediaKey: string;
+  videoDataUrl?: string;
+  posterDataUrl?: string;
+  videoMeta?: string;
   accentClass: string;
   likesCount: number;
   createdAt?: Timestamp;
@@ -117,11 +136,29 @@ export interface Sticker {
   createdAt?: Timestamp;
 }
 
+export interface PersonBubbleProfile {
+  id: string;
+  name: string;
+  subtitle: string;
+  avatarKey: string;
+  photoDataUrl?: string;
+  online: boolean;
+  hasChat: boolean;
+  thoughtText: string;
+  thoughtMusicTitle: string;
+  thoughtMusicPreset: ThoughtMusicPreset;
+  isSelf?: boolean;
+  contactId?: string;
+  salonId?: string;
+}
+
 export const FIELD_LIMITS = {
   displayNameMax: 40,
   handleMax: 32,
   bioMax: 160,
   moodTagMax: 32,
+  thoughtTextMax: 140,
+  thoughtMusicTitleMax: 60,
   phoneMax: 30,
   emailMax: 120,
   contactNameMax: 40,

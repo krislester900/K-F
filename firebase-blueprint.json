@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Identité publique Pop Street d'un utilisateur (sans données personnelles sensibles).",
+      "description": "Identité publique Pop Street d'un utilisateur, photo, statut et bulle de pensée musicale.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -10,6 +10,7 @@
         "handle": { "type": "string", "minLength": 1, "maxLength": 32 },
         "bio": { "type": "string", "minLength": 0, "maxLength": 160 },
         "avatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "photoDataUrl": { "type": "string", "minLength": 0, "maxLength": 35000 },
         "bannerColor": {
           "type": "string",
           "enum": [
@@ -21,14 +22,34 @@
           ]
         },
         "moodTag": { "type": "string", "minLength": 0, "maxLength": 32 },
+        "thoughtText": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "thoughtMusicTitle": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "thoughtMusicPreset": {
+          "type": "string",
+          "enum": ["none", "lofi", "pop", "night", "funk"]
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "displayName", "handle", "bio", "avatarKey", "bannerColor", "moodTag", "createdAt", "updatedAt"]
+      "required": [
+        "uid",
+        "displayName",
+        "handle",
+        "bio",
+        "avatarKey",
+        "photoDataUrl",
+        "bannerColor",
+        "moodTag",
+        "thoughtText",
+        "thoughtMusicTitle",
+        "thoughtMusicPreset",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "UserPrivateSettings": {
       "title": "UserPrivateSettings",
-      "description": "Données privées de contact et préférences applicatives de l'utilisateur.",
+      "description": "Données privées, préférences Focus téléphone et notifications de l'utilisateur.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -39,31 +60,69 @@
         "dumpNotifs": { "type": "boolean" },
         "readReceipts": { "type": "boolean" },
         "showLoaderOnStart": { "type": "boolean" },
+        "focusMode": { "type": "string", "enum": ["off", "chill", "deep"] },
+        "keepScreenAwake": { "type": "boolean" },
+        "pushNotificationsEnabled": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["ownerId", "email", "phone", "theme", "sounds", "dumpNotifs", "readReceipts", "showLoaderOnStart", "createdAt", "updatedAt"]
+      "required": [
+        "ownerId",
+        "email",
+        "phone",
+        "theme",
+        "sounds",
+        "dumpNotifs",
+        "readReceipts",
+        "showLoaderOnStart",
+        "focusMode",
+        "keepScreenAwake",
+        "pushNotificationsEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "Contact": {
       "title": "Contact",
-      "description": "Contact personnel enregistré dans le répertoire d'un utilisateur.",
+      "description": "Contact personnel avec photo, statut et bulle de pensée musicale.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "name": { "type": "string", "minLength": 1, "maxLength": 40 },
         "phone": { "type": "string", "minLength": 3, "maxLength": 30 },
         "avatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "photoDataUrl": { "type": "string", "minLength": 0, "maxLength": 35000 },
         "online": { "type": "boolean" },
         "favorite": { "type": "boolean" },
         "note": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "thoughtText": { "type": "string", "minLength": 0, "maxLength": 140 },
+        "thoughtMusicTitle": { "type": "string", "minLength": 0, "maxLength": 60 },
+        "thoughtMusicPreset": {
+          "type": "string",
+          "enum": ["none", "lofi", "pop", "night", "funk"]
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["ownerId", "name", "phone", "avatarKey", "online", "favorite", "note", "createdAt", "updatedAt"]
+      "required": [
+        "ownerId",
+        "name",
+        "phone",
+        "avatarKey",
+        "photoDataUrl",
+        "online",
+        "favorite",
+        "note",
+        "thoughtText",
+        "thoughtMusicTitle",
+        "thoughtMusicPreset",
+        "createdAt",
+        "updatedAt"
+      ]
     },
     "Salon": {
       "title": "Salon",
-      "description": "Salon de discussion direct ou groupe multi-membres.",
+      "description": "Salon de discussion direct ou groupe multi-membres avec observateurs mentionnés.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
@@ -73,6 +132,7 @@
         "category": { "type": "string", "enum": ["direct", "group"] },
         "avatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
         "memberNames": { "type": "array", "items": { "type": "string" } },
+        "watcherNames": { "type": "array", "items": { "type": "string" } },
         "pinned": { "type": "boolean" },
         "unreadCount": { "type": "integer", "minimum": 0, "maximum": 999 },
         "lastMessageText": { "type": "string", "minLength": 0, "maxLength": 200 },
@@ -88,6 +148,7 @@
         "category",
         "avatarKey",
         "memberNames",
+        "watcherNames",
         "pinned",
         "unreadCount",
         "lastMessageText",
@@ -98,18 +159,20 @@
     },
     "SalonMessage": {
       "title": "SalonMessage",
-      "description": "Message texte, sticker ou note vocale dans un salon.",
+      "description": "Message texte, bulle de pensée, sticker ou note vocale dans un salon.",
       "type": "object",
       "properties": {
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "senderName": { "type": "string", "minLength": 1, "maxLength": 40 },
         "senderAvatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "type": { "type": "string", "enum": ["text", "sticker", "audio"] },
+        "type": { "type": "string", "enum": ["text", "sticker", "audio", "thought"] },
         "text": { "type": "string", "minLength": 0, "maxLength": 1000 },
         "stickerTag": { "type": "string", "minLength": 0, "maxLength": 24 },
         "stickerFrameClass": { "type": "string", "minLength": 0, "maxLength": 48 },
         "stickerImgKey": { "type": "string", "minLength": 0, "maxLength": 64 },
         "audioDurationSec": { "type": "integer", "minimum": 0, "maximum": 300 },
+        "audioDataUrl": { "type": "string", "minLength": 0, "maxLength": 60000 },
+        "mentions": { "type": "array", "items": { "type": "string" } },
         "readByOwner": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
@@ -123,6 +186,7 @@
         "stickerFrameClass",
         "stickerImgKey",
         "audioDurationSec",
+        "mentions",
         "readByOwner",
         "createdAt"
       ]
@@ -135,9 +199,12 @@
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "authorName": { "type": "string", "minLength": 1, "maxLength": 40 },
         "authorAvatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
-        "kind": { "type": "string", "enum": ["note", "photo", "mood", "track"] },
+        "kind": { "type": "string", "enum": ["note", "photo", "mood", "track", "video"] },
         "text": { "type": "string", "minLength": 1, "maxLength": 280 },
         "mediaKey": { "type": "string", "minLength": 0, "maxLength": 64 },
+        "videoDataUrl": { "type": "string", "minLength": 0, "maxLength": 550000 },
+        "posterDataUrl": { "type": "string", "minLength": 0, "maxLength": 35000 },
+        "videoMeta": { "type": "string", "minLength": 0, "maxLength": 80 },
         "accentClass": { "type": "string", "minLength": 1, "maxLength": 48 },
         "likesCount": { "type": "integer", "minimum": 0, "maximum": 100000 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -204,7 +271,7 @@
     },
     "/users/{userId}/private/settings": {
       "schema": { "$ref": "#/entities/UserPrivateSettings" },
-      "description": "Paramètres privés, email et téléphone du propriétaire."
+      "description": "Paramètres privés, Focus téléphone et notifications du propriétaire."
     },
     "/contacts/{contactId}": {
       "schema": { "$ref": "#/entities/Contact" },

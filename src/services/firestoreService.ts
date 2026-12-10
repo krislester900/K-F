@@ -5,10 +5,14 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   increment,
+  limit,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch
 } from "firebase/firestore";
 import { db, handleFirestoreError, OperationType } from "../firebase";
@@ -16,10 +20,12 @@ import {
   FIELD_LIMITS,
   type BannerColor,
   type DumpKind,
+  type FocusMode,
   type StickerShape,
   type UserPrivateSettings,
   type UserProfile
 } from "../types/models";
+import type { ThoughtMusicPreset } from "../utils/musicPlayer";
 
 function clampStr(val: string, maxLen: number): string {
   return val.trim().slice(0, maxLen);
@@ -46,17 +52,21 @@ export async function ensureUserDocuments(user: User): Promise<{
   }
 
   if (!profileData) {
-    const rawName = user.displayName || user.email?.split("@")[0] || "Kris Pop";
-    const displayName = clampStr(rawName, FIELD_LIMITS.displayNameMax) || "Kris Pop";
-    const handleBase = displayName.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24) || "krispop";
+    const rawName = user.displayName || user.email?.split("@")[0] || "Utilisateur";
+    const displayName = clampStr(rawName, FIELD_LIMITS.displayNameMax) || "Utilisateur";
+    const handleBase = displayName.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 24) || "membre";
     const payload = {
       uid,
       displayName,
       handle: `@${handleBase}`,
-      bio: "Pop Street 2026 · Toujours connecté sur kris&her.",
+      bio: "",
       avatarKey: "kris-mascot",
+      photoDataUrl: "",
       bannerColor: "bg-pop-pink" as BannerColor,
-      moodTag: "Frais & dispo",
+      moodTag: "Dispo",
+      thoughtText: "",
+      thoughtMusicTitle: "",
+      thoughtMusicPreset: "none" as ThoughtMusicPreset,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     };
@@ -82,12 +92,15 @@ export async function ensureUserDocuments(user: User): Promise<{
     const payload = {
       ownerId: uid,
       email: clampStr(user.email || "", FIELD_LIMITS.emailMax),
-      phone: "+33 6 00 00 00 00",
+      phone: "",
       theme: "light" as const,
       sounds: true,
       dumpNotifs: true,
       readReceipts: true,
       showLoaderOnStart: true,
+      focusMode: "off" as FocusMode,
+      keepScreenAwake: false,
+      pushNotificationsEnabled: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     };
@@ -110,8 +123,12 @@ export async function updateUserProfileAndPhone(
     handle: string;
     bio: string;
     avatarKey: string;
+    photoDataUrl: string;
     bannerColor: BannerColor;
     moodTag: string;
+    thoughtText: string;
+    thoughtMusicTitle: string;
+    thoughtMusicPreset: ThoughtMusicPreset;
     phone: string;
   }
 ): Promise<void> {
@@ -120,12 +137,16 @@ export async function updateUserProfileAndPhone(
 
   try {
     await updateDoc(userRef, {
-      displayName: clampStr(updates.displayName, FIELD_LIMITS.displayNameMax) || "Kris",
-      handle: clampStr(updates.handle, FIELD_LIMITS.handleMax) || "@kris",
+      displayName: clampStr(updates.displayName, FIELD_LIMITS.displayNameMax) || "Utilisateur",
+      handle: clampStr(updates.handle, FIELD_LIMITS.handleMax) || "@membre",
       bio: clampStr(updates.bio, FIELD_LIMITS.bioMax),
       avatarKey: clampStr(updates.avatarKey, 64) || "kris-mascot",
+      photoDataUrl: updates.photoDataUrl.slice(0, 35000),
       bannerColor: updates.bannerColor,
       moodTag: clampStr(updates.moodTag, FIELD_LIMITS.moodTagMax),
+      thoughtText: clampStr(updates.thoughtText, FIELD_LIMITS.thoughtTextMax),
+      thoughtMusicTitle: clampStr(updates.thoughtMusicTitle, FIELD_LIMITS.thoughtMusicTitleMax),
+      thoughtMusicPreset: updates.thoughtMusicPreset,
       updatedAt: serverTimestamp()
     });
   } catch (error) {
@@ -142,9 +163,48 @@ export async function updateUserProfileAndPhone(
   }
 }
 
+export async function updateMyThoughtBubble(
+  uid: string,
+  updates: {
+    moodTag?: string;
+    thoughtText: string;
+    thoughtMusicTitle: string;
+    thoughtMusicPreset: ThoughtMusicPreset;
+  }
+): Promise<void> {
+  const userRef = doc(db, "users", uid);
+  const payload: Record<string, unknown> = {
+    thoughtText: clampStr(updates.thoughtText, FIELD_LIMITS.thoughtTextMax),
+    thoughtMusicTitle: clampStr(updates.thoughtMusicTitle, FIELD_LIMITS.thoughtMusicTitleMax),
+    thoughtMusicPreset: updates.thoughtMusicPreset,
+    updatedAt: serverTimestamp()
+  };
+  if (updates.moodTag !== undefined) {
+    payload.moodTag = clampStr(updates.moodTag, FIELD_LIMITS.moodTagMax);
+  }
+  try {
+    await updateDoc(userRef, payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
 export async function updateUserSettings(
   uid: string,
-  updates: Partial<Pick<UserPrivateSettings, "theme" | "sounds" | "dumpNotifs" | "readReceipts" | "showLoaderOnStart" | "phone">>
+  updates: Partial<
+    Pick<
+      UserPrivateSettings,
+      | "theme"
+      | "sounds"
+      | "dumpNotifs"
+      | "readReceipts"
+      | "showLoaderOnStart"
+      | "focusMode"
+      | "keepScreenAwake"
+      | "pushNotificationsEnabled"
+      | "phone"
+    >
+  >
 ): Promise<void> {
   const settingsRef = doc(db, "users", uid, "private", "settings");
   const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
@@ -153,6 +213,9 @@ export async function updateUserSettings(
   if (updates.dumpNotifs !== undefined) clean.dumpNotifs = updates.dumpNotifs;
   if (updates.readReceipts !== undefined) clean.readReceipts = updates.readReceipts;
   if (updates.showLoaderOnStart !== undefined) clean.showLoaderOnStart = updates.showLoaderOnStart;
+  if (updates.focusMode !== undefined) clean.focusMode = updates.focusMode;
+  if (updates.keepScreenAwake !== undefined) clean.keepScreenAwake = updates.keepScreenAwake;
+  if (updates.pushNotificationsEnabled !== undefined) clean.pushNotificationsEnabled = updates.pushNotificationsEnabled;
   if (updates.phone !== undefined) clean.phone = clampStr(updates.phone, FIELD_LIMITS.phoneMax);
 
   try {
@@ -164,23 +227,65 @@ export async function updateUserSettings(
 
 export async function createContact(
   uid: string,
-  input: { name: string; phone: string; avatarKey: string; online?: boolean; note?: string }
+  input: {
+    name: string;
+    phone: string;
+    avatarKey: string;
+    photoDataUrl?: string;
+    online?: boolean;
+    note?: string;
+    thoughtText?: string;
+    thoughtMusicTitle?: string;
+    thoughtMusicPreset?: ThoughtMusicPreset;
+  }
 ): Promise<string> {
+  const cleanPhone = clampStr(input.phone, FIELD_LIMITS.phoneMax);
+  if (cleanPhone.length < 3) {
+    throw new Error("Indique un numéro ou identifiant d'au moins 3 caractères.");
+  }
   try {
     const ref = await addDoc(collection(db, "contacts"), {
       ownerId: uid,
-      name: clampStr(input.name, FIELD_LIMITS.contactNameMax) || "Ami Pop",
-      phone: clampStr(input.phone, FIELD_LIMITS.phoneMax) || "+33 6 00 00 00 00",
-      avatarKey: clampStr(input.avatarKey, 64) || "mochi",
+      name: clampStr(input.name, FIELD_LIMITS.contactNameMax) || "Contact",
+      phone: cleanPhone,
+      avatarKey: clampStr(input.avatarKey, 64) || "kris-mascot",
+      photoDataUrl: (input.photoDataUrl || "").slice(0, 35000),
       online: input.online ?? true,
       favorite: false,
       note: clampStr(input.note || "", FIELD_LIMITS.contactNoteMax),
+      thoughtText: clampStr(input.thoughtText || "", FIELD_LIMITS.thoughtTextMax),
+      thoughtMusicTitle: clampStr(input.thoughtMusicTitle || "", FIELD_LIMITS.thoughtMusicTitleMax),
+      thoughtMusicPreset: input.thoughtMusicPreset || "none",
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
     return ref.id;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, "contacts");
+  }
+}
+
+export async function updateContactThought(
+  contactId: string,
+  updates: {
+    thoughtText?: string;
+    thoughtMusicTitle?: string;
+    thoughtMusicPreset?: ThoughtMusicPreset;
+    photoDataUrl?: string;
+    note?: string;
+  }
+): Promise<void> {
+  const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (updates.thoughtText !== undefined) clean.thoughtText = clampStr(updates.thoughtText, FIELD_LIMITS.thoughtTextMax);
+  if (updates.thoughtMusicTitle !== undefined) clean.thoughtMusicTitle = clampStr(updates.thoughtMusicTitle, FIELD_LIMITS.thoughtMusicTitleMax);
+  if (updates.thoughtMusicPreset !== undefined) clean.thoughtMusicPreset = updates.thoughtMusicPreset;
+  if (updates.photoDataUrl !== undefined) clean.photoDataUrl = updates.photoDataUrl.slice(0, 35000);
+  if (updates.note !== undefined) clean.note = clampStr(updates.note, FIELD_LIMITS.contactNoteMax);
+
+  try {
+    await updateDoc(doc(db, "contacts", contactId), clean);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `contacts/${contactId}`);
   }
 }
 
@@ -218,10 +323,11 @@ export async function createSalon(
       ownerId: uid,
       memberIds: [uid],
       name: clampStr(input.name, FIELD_LIMITS.salonNameMax) || "Nouveau Salon",
-      statusText: clampStr(input.statusText, FIELD_LIMITS.salonStatusMax) || "En ligne · Pop Street",
+      statusText: clampStr(input.statusText, FIELD_LIMITS.salonStatusMax) || "En ligne",
       category: input.category,
-      avatarKey: clampStr(input.avatarKey, 64) || "mochi",
+      avatarKey: clampStr(input.avatarKey, 64) || "kris-mascot",
       memberNames: input.memberNames.slice(0, 20),
+      watcherNames: [],
       pinned: false,
       unreadCount: 0,
       lastMessageText: "",
@@ -243,6 +349,8 @@ export async function updateSalonMeta(
     pinned: boolean;
     unreadCount: number;
     avatarKey: string;
+    watcherNames: string[];
+    memberNames: string[];
   }>
 ): Promise<void> {
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
@@ -251,6 +359,8 @@ export async function updateSalonMeta(
   if (updates.pinned !== undefined) payload.pinned = updates.pinned;
   if (updates.unreadCount !== undefined) payload.unreadCount = Math.max(0, Math.min(999, Math.round(updates.unreadCount)));
   if (updates.avatarKey !== undefined) payload.avatarKey = clampStr(updates.avatarKey, 64);
+  if (updates.watcherNames !== undefined) payload.watcherNames = updates.watcherNames.slice(0, 20);
+  if (updates.memberNames !== undefined) payload.memberNames = updates.memberNames.slice(0, 20);
 
   try {
     await updateDoc(doc(db, "salons", salonId), payload);
@@ -273,24 +383,30 @@ export async function sendSalonMessage(
   senderName: string,
   senderAvatarKey: string,
   input: {
-    type: "text" | "sticker" | "audio";
+    type: "text" | "sticker" | "audio" | "thought";
     text: string;
     stickerTag?: string;
     stickerFrameClass?: string;
     stickerImgKey?: string;
     audioDurationSec?: number;
+    audioDataUrl?: string;
+    mentions?: string[];
+    currentWatchers?: string[];
     readByOwner: boolean;
   }
 ): Promise<void> {
   const msgPath = `salons/${salonId}/messages`;
   const cleanSender = clampStr(senderName, FIELD_LIMITS.displayNameMax) || "Moi";
   const cleanText = clampStr(input.text, FIELD_LIMITS.messageTextMax);
+  const mentions = (input.mentions || []).slice(0, 10);
   const summary =
     input.type === "sticker"
       ? `[Sticker] ${clampStr(input.stickerTag || "POP", 24)}`
       : input.type === "audio"
         ? `Note vocale (${input.audioDurationSec || 4}s)`
-        : cleanText;
+        : input.type === "thought"
+          ? `Pensée : ${cleanText}`
+          : cleanText;
 
   try {
     await addDoc(collection(db, msgPath), {
@@ -303,6 +419,8 @@ export async function sendSalonMessage(
       stickerFrameClass: clampStr(input.stickerFrameClass || "", 48),
       stickerImgKey: clampStr(input.stickerImgKey || "", 64),
       audioDurationSec: Math.max(0, Math.min(300, Math.round(input.audioDurationSec || 0))),
+      audioDataUrl: (input.audioDataUrl || "").slice(0, 60000),
+      mentions,
       readByOwner: input.readByOwner,
       createdAt: serverTimestamp()
     });
@@ -310,13 +428,21 @@ export async function sendSalonMessage(
     handleFirestoreError(error, OperationType.CREATE, msgPath);
   }
 
+  const nextWatchers = Array.from(
+    new Set([...(input.currentWatchers || []), ...mentions])
+  ).slice(0, 20);
+
   try {
-    await updateDoc(doc(db, "salons", salonId), {
+    const salonPatch: Record<string, unknown> = {
       lastMessageText: clampStr(summary, 200),
       lastMessageSender: cleanSender,
       unreadCount: 0,
       updatedAt: serverTimestamp()
-    });
+    };
+    if (mentions.length > 0) {
+      salonPatch.watcherNames = nextWatchers;
+    }
+    await updateDoc(doc(db, "salons", salonId), salonPatch);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `salons/${salonId}`);
   }
@@ -337,17 +463,26 @@ export async function createDump(
     kind: DumpKind;
     text: string;
     mediaKey: string;
+    videoDataUrl?: string;
+    posterDataUrl?: string;
+    videoMeta?: string;
     accentClass: string;
   }
 ): Promise<void> {
   try {
+    const cleanText =
+      clampStr(input.text, FIELD_LIMITS.dumpTextMax) ||
+      (input.kind === "video" ? "Statut vidéo" : "Statut");
     await addDoc(collection(db, "dumps"), {
       ownerId: uid,
-      authorName: clampStr(profile.displayName, FIELD_LIMITS.displayNameMax) || "Kris",
+      authorName: clampStr(profile.displayName, FIELD_LIMITS.displayNameMax) || "Utilisateur",
       authorAvatarKey: clampStr(profile.avatarKey, 64) || "kris-mascot",
       kind: input.kind,
-      text: clampStr(input.text, FIELD_LIMITS.dumpTextMax),
+      text: cleanText,
       mediaKey: clampStr(input.mediaKey, 64),
+      videoDataUrl: (input.videoDataUrl || "").slice(0, 550000),
+      posterDataUrl: (input.posterDataUrl || "").slice(0, 35000),
+      videoMeta: clampStr(input.videoMeta || "", 80),
       accentClass: clampStr(input.accentClass, 48) || "bg-pop-yellow",
       likesCount: 0,
       createdAt: serverTimestamp(),
@@ -410,7 +545,7 @@ export async function createSticker(
   try {
     await addDoc(collection(db, "stickers"), {
       ownerId: uid,
-      creatorName: clampStr(creatorName, FIELD_LIMITS.displayNameMax) || "Kris",
+      creatorName: clampStr(creatorName, FIELD_LIMITS.displayNameMax) || "Utilisateur",
       tag: clampStr(input.tag.toUpperCase(), FIELD_LIMITS.stickerTagMax) || "POP",
       frameClass: clampStr(input.frameClass, 48) || "bg-pop-pink",
       imgKey: clampStr(input.imgKey, 64) || "victor",
@@ -432,104 +567,109 @@ export async function deleteSticker(stickerId: string): Promise<void> {
   }
 }
 
-export async function seedStarterPack(uid: string, profile: UserProfile): Promise<void> {
-  const starterContacts = [
-    { name: "Léo & Mochi", phone: "+33 6 11 22 33 44", avatarKey: "mochi", online: true, favorite: true, note: "Coloc & matcha" },
-    { name: "Maya", phone: "+33 6 77 88 99 00", avatarKey: "maya", online: true, favorite: true, note: "DA & vinyles" },
-    { name: "Sacha", phone: "+33 6 54 32 10 98", avatarKey: "sacha", online: false, favorite: false, note: "Skate & photo argentique" },
-    { name: "Nino", phone: "+33 6 23 45 67 89", avatarKey: "nino", online: true, favorite: false, note: "Sound design" },
-    { name: "Victor", phone: "+33 6 19 28 37 46", avatarKey: "victor", online: true, favorite: false, note: "Studio 2026" }
-  ];
+const LEGACY_TEST_PHONES = new Set([
+  "+33 6 11 22 33 44",
+  "+33 6 77 88 99 00",
+  "+33 6 54 32 10 98",
+  "+33 6 23 45 67 89",
+  "+33 6 19 28 37 46"
+]);
 
-  const batch = writeBatch(db);
+const LEGACY_TEST_NAMES = new Set(["Léo & Mochi", "Maya", "Sacha", "Nino", "Victor"]);
 
-  for (const c of starterContacts) {
-    const ref = doc(collection(db, "contacts"));
-    batch.set(ref, {
-      ownerId: uid,
-      ...c,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
-  }
-
-  const salon1Ref = doc(collection(db, "salons"));
-  batch.set(salon1Ref, {
-    ownerId: uid,
-    memberIds: [uid],
-    name: "Crew Atelier 2026",
-    statusText: "3 membres actifs · Session Pop Street",
-    category: "group",
-    avatarKey: "street-crew",
-    memberNames: ["Léo & Mochi", "Maya", "Sacha"],
-    pinned: true,
-    unreadCount: 0,
-    lastMessageText: "On se capte au studio à 18h avec les nouveaux stickers ?",
-    lastMessageSender: "Maya",
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  });
-
-  const salon2Ref = doc(collection(db, "salons"));
-  batch.set(salon2Ref, {
-    ownerId: uid,
-    memberIds: [uid],
-    name: "Léo & Mochi",
-    statusText: "En ligne · Paris XI",
-    category: "direct",
-    avatarKey: "mochi",
-    memberNames: ["Léo & Mochi"],
-    pinned: false,
-    unreadCount: 0,
-    lastMessageText: "Check le nouveau drop sur le mur Dump !",
-    lastMessageSender: "Léo & Mochi",
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  });
-
-  const dumpRef = doc(collection(db, "dumps"));
-  batch.set(dumpRef, {
-    ownerId: uid,
-    authorName: clampStr(profile.displayName, FIELD_LIMITS.displayNameMax) || "Kris",
-    authorAvatarKey: clampStr(profile.avatarKey, 64) || "kris-mascot",
-    kind: "photo",
-    text: "Lancement officiel du QG kris&her 2026 — balancez vos stickers et humeurs du jour !",
-    mediaKey: "street-crew",
-    accentClass: "bg-pop-yellow",
-    likesCount: 0,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp()
-  });
-
-  const sticker1Ref = doc(collection(db, "stickers"));
-  batch.set(sticker1Ref, {
-    ownerId: uid,
-    creatorName: clampStr(profile.displayName, FIELD_LIMITS.displayNameMax) || "Kris",
-    tag: "POP 2026",
-    frameClass: "bg-pop-pink",
-    imgKey: "victor",
-    shape: "rounded",
-    rotation: -2,
-    isPublic: true,
-    createdAt: serverTimestamp()
-  });
-
-  const sticker2Ref = doc(collection(db, "stickers"));
-  batch.set(sticker2Ref, {
-    ownerId: uid,
-    creatorName: clampStr(profile.displayName, FIELD_LIMITS.displayNameMax) || "Kris",
-    tag: "MOOD",
-    frameClass: "bg-pop-yellow",
-    imgKey: "mochi",
-    shape: "badge",
-    rotation: 3,
-    isPublic: true,
-    createdAt: serverTimestamp()
-  });
-
+export async function purgeLegacyMockData(uid: string): Promise<void> {
   try {
+    const batch = writeBatch(db);
+    let ops = 0;
+
+    // 1. Clean legacy test contacts
+    const cSnap = await getDocs(query(collection(db, "contacts"), where("ownerId", "==", uid), limit(50)));
+    cSnap.forEach((d) => {
+      const data = d.data() as { phone?: string; name?: string };
+      if ((data.phone && LEGACY_TEST_PHONES.has(data.phone)) || (data.name && LEGACY_TEST_NAMES.has(data.name))) {
+        batch.delete(d.ref);
+        ops++;
+      }
+    });
+
+    // 2. Clean legacy test salons
+    const sSnap = await getDocs(query(collection(db, "salons"), where("memberIds", "array-contains", uid), limit(50)));
+    sSnap.forEach((d) => {
+      const data = d.data() as { ownerId?: string; name?: string; lastMessageSender?: string };
+      if (
+        data.ownerId === uid &&
+        ((data.name === "Crew Atelier 2026" && data.lastMessageSender === "Maya") ||
+          (data.name === "Léo & Mochi" && data.lastMessageSender === "Léo & Mochi"))
+      ) {
+        batch.delete(d.ref);
+        ops++;
+      }
+    });
+
+    // 3. Clean legacy starter dump owned by user
+    const dSnap = await getDocs(query(collection(db, "dumps"), where("ownerId", "==", uid), limit(50)));
+    dSnap.forEach((d) => {
+      const data = d.data() as { text?: string };
+      if (data.text?.includes("Ouverture du QG kris&her 2026")) {
+        batch.delete(d.ref);
+        ops++;
+      }
+    });
+
+    // 4. Clean legacy starter stickers owned by user
+    const stSnap = await getDocs(query(collection(db, "stickers"), where("ownerId", "==", uid), limit(50)));
+    stSnap.forEach((d) => {
+      const data = d.data() as { tag?: string; imgKey?: string };
+      if ((data.tag === "POP 2026" && data.imgKey === "victor") || (data.tag === "MOOD" && data.imgKey === "mochi")) {
+        batch.delete(d.ref);
+        ops++;
+      }
+    });
+
+    if (ops > 0) {
+      await batch.commit();
+    }
+
+    // 5. Reset legacy default template thought/bio on user's own profile if untouched
+    const userRef = doc(db, "users", uid);
+    const userSnap = await getDoc(userRef);
+    if (userSnap.exists()) {
+      const u = userSnap.data() as UserProfile;
+      const patch: Record<string, unknown> = {};
+      if (u.bio === "Pop Street 2026 · Toujours connecté.") patch.bio = "";
+      if (u.thoughtText === "Prêt à capter le crew aujourd'hui") patch.thoughtText = "";
+      if (u.thoughtMusicTitle === "Pop Street Bounce") {
+        patch.thoughtMusicTitle = "";
+        patch.thoughtMusicPreset = "none";
+      }
+      if (Object.keys(patch).length > 0) {
+        patch.updatedAt = serverTimestamp();
+        await updateDoc(userRef, patch);
+      }
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, "purge_legacy_mock");
+  }
+}
+
+export async function clearAllUserData(uid: string): Promise<void> {
+  try {
+    const [cSnap, sSnap, dSnap, stSnap] = await Promise.all([
+      getDocs(query(collection(db, "contacts"), where("ownerId", "==", uid), limit(50))),
+      getDocs(query(collection(db, "salons"), where("memberIds", "array-contains", uid), limit(50))),
+      getDocs(query(collection(db, "dumps"), where("ownerId", "==", uid), limit(50))),
+      getDocs(query(collection(db, "stickers"), where("ownerId", "==", uid), limit(50)))
+    ]);
+
+    const batch = writeBatch(db);
+    cSnap.forEach((d) => batch.delete(d.ref));
+    sSnap.forEach((d) => {
+      if ((d.data() as { ownerId?: string }).ownerId === uid) batch.delete(d.ref);
+    });
+    dSnap.forEach((d) => batch.delete(d.ref));
+    stSnap.forEach((d) => batch.delete(d.ref));
     await batch.commit();
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, "starter_pack");
+    handleFirestoreError(error, OperationType.DELETE, "clear_all_user_data");
   }
 }

@@ -1,4 +1,6 @@
 import {
+  Bell,
+  BellOff,
   MessageSquare,
   Moon,
   Palette,
@@ -9,35 +11,53 @@ import {
   UserPlus
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { getArtworkSrc } from "../constants/artwork";
+import { resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import type { AppScreen } from "../types/models";
+import { ChrisCoFooter } from "./ChrisCoBrand";
+import { ThoughtBubbleModal } from "./ThoughtBubbleModal";
 
 const NAV_ITEMS: { id: AppScreen; label: string; shortLabel: string; icon: typeof MessageSquare }[] = [
-  { id: "salon", label: "Salons de discussion", shortLabel: "Salons", icon: MessageSquare },
-  { id: "contacts", label: "Nouveau salon et contacts", shortLabel: "Contacts", icon: UserPlus },
-  { id: "stickers", label: "Studio de stickers", shortLabel: "Stickers", icon: Palette },
-  { id: "dump", label: "Mur Dump & Statuts", shortLabel: "Dump", icon: Sparkles },
-  { id: "profil", label: "Profil et identité", shortLabel: "Profil", icon: User },
-  { id: "parametres", label: "Paramètres", shortLabel: "Réglages", icon: Settings }
+  { id: "salon", label: "Salons", shortLabel: "Salons", icon: MessageSquare },
+  { id: "contacts", label: "Contacts", shortLabel: "Contacts", icon: UserPlus },
+  { id: "stickers", label: "Stickers", shortLabel: "Stickers", icon: Palette },
+  { id: "dump", label: "Dump", shortLabel: "Dump", icon: Sparkles },
+  { id: "profil", label: "Profil", shortLabel: "Profil", icon: User },
+  { id: "parametres", label: "Réglages", shortLabel: "Réglages", icon: Settings }
 ];
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { screen, setScreen, theme, toggleTheme, profile, salons, toastMessage, triggerPopSound } = useApp();
+  const {
+    screen,
+    setScreen,
+    theme,
+    toggleTheme,
+    focusMode,
+    setFocusMode,
+    profile,
+    salons,
+    toastMessage,
+    triggerPopSound
+  } = useApp();
 
   const totalUnread = salons.reduce((acc, s) => acc + (s.unreadCount || 0), 0);
-  const avatarSrc = getArtworkSrc(profile?.avatarKey);
+  const avatarSrc = resolveAvatarSrc(profile?.avatarKey, profile?.photoDataUrl);
 
   const handleNav = (id: AppScreen) => {
     triggerPopSound("tap");
     setScreen(id);
   };
 
+  const cycleFocus = () => {
+    const next = focusMode === "off" ? "chill" : focusMode === "chill" ? "deep" : "off";
+    void setFocusMode(next);
+  };
+
   return (
     <div className="min-h-screen w-full flex flex-col lg:flex-row bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background">
       {/* Desktop Left Vibrant Rail */}
       <aside className="hidden lg:flex lg:w-20 lg:shrink-0 flex-col items-center justify-between py-5 px-2 bg-pop-pink dark:bg-dark-surface-container border-r-2 border-light-on-background dark:border-dark-outline-variant sticky top-0 h-screen z-30">
-        <div className="flex flex-col items-center gap-6">
+        <div className="flex flex-col items-center gap-5">
           <button
             type="button"
             onClick={() => handleNav("salon")}
@@ -47,7 +67,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             k
           </button>
 
-          <nav aria-label="Navigation principale" className="flex flex-col items-center gap-2.5">
+          <nav aria-label="Navigation principale" className="flex flex-col items-center gap-2">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = screen === item.id;
@@ -76,13 +96,33 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
         </div>
 
-        <div className="flex flex-col items-center gap-3">
+        <div className="flex flex-col items-center gap-2.5">
+          <button
+            type="button"
+            onClick={cycleFocus}
+            aria-label="Basculer le mode Focus"
+            title={
+              focusMode === "deep"
+                ? "Focus Total actif"
+                : focusMode === "chill"
+                  ? "Focus Léger actif"
+                  : "Activer le mode Focus"
+            }
+            className={`w-11 h-11 rounded-md border-2 border-light-on-background dark:border-dark-outline flex items-center justify-center transition-colors cursor-pointer ${
+              focusMode !== "off"
+                ? "bg-pop-yellow text-light-on-background"
+                : "bg-light-surface-container-lowest text-light-on-background dark:bg-dark-surface-container-high dark:text-dark-on-surface"
+            }`}
+          >
+            {focusMode === "deep" ? <BellOff className="w-5 h-5" /> : <Bell className="w-5 h-5" />}
+          </button>
+
           <button
             type="button"
             onClick={() => void toggleTheme()}
-            aria-label="Basculer le mode diurne ou nocturne"
-            title={theme === "dark" ? "Passer en mode diurne" : "Passer en mode nocturne"}
-            className="w-11 h-11 rounded-md bg-light-surface-container-lowest text-light-on-background dark:bg-dark-surface-container-high dark:text-dark-on-surface border-2 border-light-on-background dark:border-dark-outline flex items-center justify-center hover:bg-pop-yellow dark:hover:bg-dark-primary dark:hover:text-dark-on-primary transition-colors cursor-pointer"
+            aria-label="Mode diurne ou nocturne"
+            title={theme === "dark" ? "Mode diurne" : "Mode nocturne"}
+            className="w-11 h-11 rounded-md bg-light-surface-container-lowest text-light-on-background dark:bg-dark-surface-container-high dark:text-dark-on-surface border-2 border-light-on-background dark:border-dark-outline flex items-center justify-center hover:bg-pop-yellow transition-colors cursor-pointer"
           >
             {theme === "dark" ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
           </button>
@@ -91,7 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             type="button"
             onClick={() => handleNav("profil")}
             aria-label="Mon profil"
-            title={profile?.displayName || "Mon profil"}
+            title={profile?.displayName || "Profil"}
             className={`w-11 h-11 rounded-md overflow-hidden border-2 border-light-on-background dark:border-dark-outline bg-pop-yellow cursor-pointer ${
               screen === "profil" ? "ring-2 ring-light-surface-container-lowest" : ""
             }`}
@@ -102,7 +142,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col pb-16 lg:pb-0">{children}</div>
+      <div className="flex-1 min-w-0 flex flex-col pb-16 lg:pb-0">
+        <div className="flex-1 flex flex-col min-h-0">{children}</div>
+        <ChrisCoFooter compact />
+      </div>
 
       {/* Mobile Bottom Tab Bar */}
       <nav
@@ -132,6 +175,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           );
         })}
       </nav>
+
+      {/* Thought Bubble Profile Modal */}
+      <ThoughtBubbleModal />
 
       {/* Global Feedback Toast */}
       {toastMessage && (

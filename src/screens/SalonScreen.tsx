@@ -1,34 +1,49 @@
 import {
   ArrowLeft,
+  AtSign,
   CheckCheck,
+  Cloud,
   Mic,
   MicOff,
+  Music,
   Paperclip,
+  Pause,
   Phone,
   PhoneOff,
+  Play,
+  Plus,
   Search,
   Send,
   Smile,
-  Sparkles,
-  SquarePen,
   Star,
   Trash2,
+  UserPlus,
+  Users,
   Video,
   VideoOff,
   Volume2,
   X
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { getArtworkSrc } from "../constants/artwork";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ARTWORK_CATALOG, resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import {
+  createSalon,
   deleteSalon,
   deleteSalonMessage,
-  seedStarterPack,
   sendSalonMessage,
   updateSalonMeta
 } from "../services/firestoreService";
-import { FIELD_LIMITS, type SalonMessage, type Sticker } from "../types/models";
+import { FIELD_LIMITS, type PersonBubbleProfile, type SalonMessage, type Sticker } from "../types/models";
+import {
+  createVoiceRecorderSession,
+  playCallTone,
+  stopVoicePlayback,
+  subscribeVoicePlayback,
+  toggleVoiceNotePlayback,
+  type ActiveRecorderSession
+} from "../utils/audioRecorder";
+import { MUSIC_PRESETS } from "../utils/musicPlayer";
 
 export function SalonScreen() {
   const {
@@ -36,37 +51,75 @@ export function SalonScreen() {
     profile,
     settings,
     salons,
+    contacts,
     activeSalonId,
     setActiveSalonId,
+    pendingCall,
+    consumePendingCall,
     messages,
     stickers,
+    peopleBubbles,
+    setSelectedBubblePerson,
+    playingMusicId,
+    togglePersonMusic,
+    sendAppNotification,
     setScreen,
-    theme,
     showToast,
     triggerPopSound
   } = useApp();
 
   const [threadSearch, setThreadSearch] = useState("");
-  const [threadFilter, setThreadFilter] = useState<"all" | "unread" | "pinned" | "group">("all");
+  const [threadFilter, setThreadFilter] = useState<"all" | "pinned" | "group">("all");
   const [mobileShowChat, setMobileShowChat] = useState(false);
 
   const [draft, setDraft] = useState("");
+  const [asThoughtBubble, setAsThoughtBubble] = useState(false);
   const [showStickerDrawer, setShowStickerDrawer] = useState(false);
+  const [showMentionBar, setShowMentionBar] = useState(false);
   const [showInChatSearch, setShowInChatSearch] = useState(false);
   const [inChatQuery, setInChatQuery] = useState("");
   const [confirmDeleteSalon, setConfirmDeleteSalon] = useState(false);
 
-  // Voice Note Recorder State
+  // Quick New Group Modal inside Salons
+  const [showNewGroupModal, setShowNewGroupModal] = useState(false);
+  const [groupTitle, setGroupTitle] = useState("");
+  const [groupAvatarKey, setGroupAvatarKey] = useState("street-crew");
+  const [groupMembers, setGroupMembers] = useState<string[]>([]);
+  const [creatingGroup, setCreatingGroup] = useState(false);
+
+  // Real Voice Note Recorder & Playback State
   const [isRecordingVoice, setIsRecordingVoice] = useState(false);
   const [voiceSeconds, setVoiceSeconds] = useState(0);
+  const [voiceLevel, setVoiceLevel] = useState(0);
+  const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  const [localTestClip, setLocalTestClip] = useState<{ audioDataUrl: string; durationSec: number } | null>(null);
+  const recorderRef = useRef<ActiveRecorderSession | null>(null);
 
-  // Interactive Call HUD State
-  const [activeCall, setActiveCall] = useState<{ mode: "audio" | "video"; muted: boolean; camOff: boolean; seconds: number } | null>(null);
+  // Real Interactive Audio/Video Call State
+  const [activeCall, setActiveCall] = useState<{
+    mode: "audio" | "video";
+    label?: string;
+    muted: boolean;
+    camOff: boolean;
+    seconds: number;
+    hasStream: boolean;
+    hasVideoTrack: boolean;
+  } | null>(null);
+  const [callMicLevel, setCallMicLevel] = useState(0);
+  const callStreamRef = useRef<MediaStream | null>(null);
+  const callMeterCleanupRef = useRef<(() => void) | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
 
-  const [seeding, setSeeding] = useState(false);
   const streamEndRef = useRef<HTMLDivElement | null>(null);
-
   const activeSalon = salons.find((s) => s.id === activeSalonId) || salons[0] || null;
+
+  useEffect(() => {
+    const unsub = subscribeVoicePlayback((id) => setPlayingVoiceId(id));
+    return () => {
+      unsub();
+      stopVoicePlayback();
+    };
+  }, []);
 
   useEffect(() => {
     streamEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -75,6 +128,7 @@ export function SalonScreen() {
   useEffect(() => {
     if (!isRecordingVoice) {
       setVoiceSeconds(0);
+      setVoiceLevel(0);
       return;
     }
     const timer = window.setInterval(() => {
@@ -91,14 +145,28 @@ export function SalonScreen() {
     return () => window.clearInterval(timer);
   }, [Boolean(activeCall)]);
 
+  // Attach call stream to video preview if active
+  useEffect(() => {
+    if (activeCall?.mode === "video" && localVideoRef.current && callStreamRef.current) {
+      localVideoRef.current.srcObject = callStreamRef.current;
+      void localVideoRef.current.play().catch(() => {});
+    }
+  }, [activeCall?.mode, activeCall?.hasStream, activeCall?.hasVideoTrack, activeCall?.camOff]);
+
+  // Cleanup recorder & call stream on unmount
+  useEffect(() => {
+    return () => {
+      recorderRef.current?.cancel();
+      callMeterCleanupRef.current?.();
+      callStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
   const filteredSalons = salons.filter((s) => {
     const q = threadSearch.trim().toLowerCase();
     const matchesSearch =
-      !q ||
-      s.name.toLowerCase().includes(q) ||
-      s.lastMessageText.toLowerCase().includes(q);
+      !q || s.name.toLowerCase().includes(q) || s.lastMessageText.toLowerCase().includes(q);
     if (!matchesSearch) return false;
-    if (threadFilter === "unread") return s.unreadCount > 0;
     if (threadFilter === "pinned") return s.pinned;
     if (threadFilter === "group") return s.category === "group";
     return true;
@@ -108,6 +176,75 @@ export function SalonScreen() {
     ? messages.filter((m) => m.text.toLowerCase().includes(inChatQuery.trim().toLowerCase()))
     : messages;
 
+  const selfBubble = peopleBubbles.find((p) => p.isSelf) || null;
+  const activeChatBubbles = peopleBubbles.filter((p) => !p.isSelf && p.hasChat);
+  const discoverBubbles = peopleBubbles.filter((p) => !p.isSelf && !p.hasChat);
+
+  const conversationParticipants = useMemo(() => {
+    if (!activeSalon) return [];
+    const names = activeSalon.memberNames.length > 0 ? activeSalon.memberNames : [];
+    const mapped = names.map((name) => {
+      const matched = peopleBubbles.find((p) => p.name.toLowerCase() === name.toLowerCase());
+      return (
+        matched || {
+          id: `participant-${name}`,
+          name,
+          subtitle: "Dans ce salon",
+          avatarKey: activeSalon.avatarKey,
+          online: true,
+          hasChat: true,
+          thoughtText: "",
+          thoughtMusicTitle: "",
+          thoughtMusicPreset: "none" as const
+        }
+      );
+    });
+    if (mapped.length === 0 && selfBubble) {
+      return [selfBubble];
+    }
+    return mapped;
+  }, [activeSalon, peopleBubbles, selfBubble]);
+
+  const watcherBubbles = useMemo(() => {
+    const list = activeSalon?.watcherNames || [];
+    return list.map((name) => {
+      const matched = peopleBubbles.find((p) => p.name.toLowerCase() === name.toLowerCase());
+      return (
+        matched || {
+          id: `watcher-${name}`,
+          name,
+          subtitle: "Regarde la discussion",
+          avatarKey: activeSalon?.avatarKey || "kris-mascot",
+          online: true,
+          hasChat: false,
+          thoughtText: "",
+          thoughtMusicTitle: "",
+          thoughtMusicPreset: "none" as const
+        }
+      );
+    });
+  }, [activeSalon?.watcherNames, activeSalon?.avatarKey, peopleBubbles]);
+
+  const extractMentions = (text: string): string[] => {
+    const found: string[] = [];
+    const lower = text.toLowerCase();
+    for (const p of peopleBubbles) {
+      if (p.isSelf) continue;
+      const firstWord = p.name.split(/\s+/)[0].toLowerCase();
+      if (lower.includes(`@${p.name.toLowerCase()}`) || (firstWord.length > 1 && lower.includes(`@${firstWord}`))) {
+        found.push(p.name);
+      }
+    }
+    return Array.from(new Set(found));
+  };
+
+  const insertMention = (name: string) => {
+    const token = `@${name.split(/\s+/)[0]} `;
+    setDraft((prev) => (prev.endsWith(" ") || prev === "" ? `${prev}${token}` : `${prev} ${token}`));
+    setShowMentionBar(false);
+    triggerPopSound("tap");
+  };
+
   const handleSelectSalon = (id: string) => {
     setActiveSalonId(id);
     setMobileShowChat(true);
@@ -115,16 +252,228 @@ export function SalonScreen() {
     triggerPopSound("tap");
   };
 
-  const handleSendText = async () => {
-    if (!user || !profile || !activeSalon || !draft.trim()) return;
-    const text = draft.trim();
-    setDraft("");
+  const handleCreatePersonalSpace = async () => {
+    if (!user) return;
+    const existing = salons.find((s) => s.name === "Mon espace perso" && s.memberNames.length === 0);
+    if (existing) {
+      setActiveSalonId(existing.id);
+      setMobileShowChat(true);
+      return;
+    }
+    const id = await createSalon(user.uid, {
+      name: "Mon espace perso",
+      statusText: "Notes, audio & bulles",
+      category: "direct",
+      avatarKey: profile?.avatarKey || "kris-mascot",
+      memberNames: []
+    });
+    setActiveSalonId(id);
+    setMobileShowChat(true);
+    triggerPopSound("sticker");
+    showToast("Espace perso prêt !");
+  };
+
+  const attachCallMicMeter = (stream: MediaStream | null) => {
+    callMeterCleanupRef.current?.();
+    callMeterCleanupRef.current = null;
+    setCallMicLevel(0);
+    if (!stream || stream.getAudioTracks().length === 0) return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      source.connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      const timer = window.setInterval(() => {
+        analyser.getByteFrequencyData(buf);
+        const avg = buf.reduce((acc, v) => acc + v, 0) / Math.max(1, buf.length);
+        setCallMicLevel(Math.min(1, avg / 85));
+      }, 90);
+      callMeterCleanupRef.current = () => {
+        window.clearInterval(timer);
+        void ctx.close().catch(() => {});
+      };
+    } catch {
+      // meter optional
+    }
+  };
+
+  const handleStartCall = async (mode: "audio" | "video", customLabel?: string) => {
+    callMeterCleanupRef.current?.();
+    callMeterCleanupRef.current = null;
+    callStreamRef.current?.getTracks().forEach((t) => t.stop());
+    callStreamRef.current = null;
+    playCallTone("ring");
+    setMobileShowChat(true);
+
+    let stream: MediaStream | null = null;
+    if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: mode === "video"
+        });
+      } catch {
+        if (mode === "video") {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          } catch {
+            stream = null;
+          }
+        }
+      }
+    }
+    callStreamRef.current = stream;
+    attachCallMicMeter(stream);
+    const hasVideoTrack = Boolean(stream && stream.getVideoTracks().length > 0);
+    setActiveCall({
+      mode,
+      label: customLabel,
+      muted: false,
+      camOff: mode !== "video",
+      seconds: 0,
+      hasStream: Boolean(stream),
+      hasVideoTrack
+    });
+    if (!stream) {
+      showToast("Appel actif en mode local (autorise micro/caméra si besoin).");
+    } else if (mode === "video" && !hasVideoTrack) {
+      showToast("Appel lancé en audio — caméra indisponible.");
+    }
+  };
+
+  useEffect(() => {
+    if (!pendingCall) return;
+    const req = pendingCall;
+    consumePendingCall();
+    void handleStartCall(req.mode, req.label);
+  }, [pendingCall, consumePendingCall]);
+
+  const handleToggleCallMute = () => {
+    setActiveCall((prev) => {
+      if (!prev) return null;
+      const nextMuted = !prev.muted;
+      callStreamRef.current?.getAudioTracks().forEach((t) => {
+        t.enabled = !nextMuted;
+      });
+      return { ...prev, muted: nextMuted };
+    });
+  };
+
+  const handleToggleCallCam = async () => {
+    if (!activeCall) return;
+    if (activeCall.mode === "audio" || !activeCall.hasVideoTrack) {
+      if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
+        try {
+          const camStream = await navigator.mediaDevices.getUserMedia({ video: true });
+          const track = camStream.getVideoTracks()[0];
+          if (track) {
+            if (!callStreamRef.current) {
+              callStreamRef.current = new MediaStream([track]);
+            } else {
+              callStreamRef.current.addTrack(track);
+            }
+            setActiveCall((prev) =>
+              prev ? { ...prev, mode: "video", camOff: false, hasStream: true, hasVideoTrack: true } : null
+            );
+            return;
+          }
+        } catch {
+          showToast("Caméra non autorisée dans le navigateur.");
+        }
+      }
+      setActiveCall((prev) => (prev ? { ...prev, mode: "video", camOff: false } : null));
+      return;
+    }
+
+    setActiveCall((prev) => {
+      if (!prev) return null;
+      const nextCamOff = !prev.camOff;
+      callStreamRef.current?.getVideoTracks().forEach((t) => {
+        t.enabled = !nextCamOff;
+      });
+      return { ...prev, camOff: nextCamOff };
+    });
+  };
+
+  const handleEndCall = () => {
+    callMeterCleanupRef.current?.();
+    callMeterCleanupRef.current = null;
+    callStreamRef.current?.getTracks().forEach((t) => t.stop());
+    callStreamRef.current = null;
+    setActiveCall(null);
+    setCallMicLevel(0);
+    playCallTone("end");
+  };
+
+  const handleStartVoiceRecording = async () => {
+    recorderRef.current?.cancel();
+    setIsRecordingVoice(true);
+    const session = await createVoiceRecorderSession((lvl) => setVoiceLevel(lvl));
+    recorderRef.current = session;
+    if (!session.hasRealMic) {
+      showToast("Micro indisponible — mode note audio synthétique.");
+    }
+  };
+
+  const handleCancelVoiceRecording = () => {
+    recorderRef.current?.cancel();
+    recorderRef.current = null;
+    setIsRecordingVoice(false);
+  };
+
+  const handleSendVoiceNote = async () => {
+    const session = recorderRef.current;
+    recorderRef.current = null;
+    setIsRecordingVoice(false);
+
+    const res = session
+      ? await session.stop()
+      : { durationSec: Math.max(1, voiceSeconds), audioDataUrl: "", usedFallbackSynth: true };
+
+    if (!activeSalon || !user || !profile) {
+      setLocalTestClip({ audioDataUrl: res.audioDataUrl, durationSec: res.durationSec });
+      triggerPopSound("send");
+      showToast("Note vocale prête à écouter !");
+      return;
+    }
+
     await sendSalonMessage(user.uid, activeSalon.id, profile.displayName, profile.avatarKey, {
-      type: "text",
-      text,
+      type: "audio",
+      text: `Note vocale · ${res.durationSec}s`,
+      audioDurationSec: res.durationSec,
+      audioDataUrl: res.audioDataUrl,
       readByOwner: settings?.readReceipts ?? true
     });
     triggerPopSound("send");
+  };
+
+  const handleSendText = async () => {
+    if (!user || !profile || !activeSalon || !draft.trim()) return;
+    const text = draft.trim();
+    const mentions = extractMentions(text);
+    setDraft("");
+    setShowMentionBar(false);
+
+    await sendSalonMessage(user.uid, activeSalon.id, profile.displayName, profile.avatarKey, {
+      type: asThoughtBubble ? "thought" : "text",
+      text,
+      mentions,
+      currentWatchers: activeSalon.watcherNames || [],
+      readByOwner: settings?.readReceipts ?? true
+    });
+
+    setAsThoughtBubble(false);
+    triggerPopSound(asThoughtBubble ? "sticker" : "send");
+    if (mentions.length > 0) {
+      showToast(`${mentions.join(", ")} regarde maintenant le salon !`);
+      sendAppNotification(`Mention dans ${activeSalon.name}`, `${mentions.join(", ")} a été mentionné.`, true);
+    }
   };
 
   const handleSendSticker = async (st: Sticker) => {
@@ -141,44 +490,33 @@ export function SalonScreen() {
     triggerPopSound("sticker");
   };
 
-  const handleSendVoiceNote = async () => {
-    if (!user || !profile || !activeSalon) return;
-    const duration = Math.max(1, voiceSeconds);
-    setIsRecordingVoice(false);
-    await sendSalonMessage(user.uid, activeSalon.id, profile.displayName, profile.avatarKey, {
-      type: "audio",
-      text: `Note vocale · ${duration}s`,
-      audioDurationSec: duration,
-      readByOwner: settings?.readReceipts ?? true
-    });
-    triggerPopSound("send");
-  };
-
-  const handleTogglePin = async () => {
+  const handleDismissWatcher = async (name: string) => {
     if (!activeSalon) return;
-    await updateSalonMeta(activeSalon.id, { pinned: !activeSalon.pinned });
-    triggerPopSound("tap");
-    showToast(activeSalon.pinned ? "Salon retiré des favoris." : "Salon épinglé en favori !");
+    const next = (activeSalon.watcherNames || []).filter((w) => w !== name);
+    await updateSalonMeta(activeSalon.id, { watcherNames: next });
   };
 
-  const handleDeleteCurrentSalon = async () => {
-    if (!activeSalon) return;
-    await deleteSalon(activeSalon.id);
-    setConfirmDeleteSalon(false);
-    setMobileShowChat(false);
-    triggerPopSound("tap");
-    showToast("Salon supprimé.");
-  };
-
-  const handleSeedPack = async () => {
-    if (!user || !profile || seeding) return;
-    setSeeding(true);
+  const handleCreateQuickGroup = async () => {
+    if (!user || !groupTitle.trim() || creatingGroup) return;
+    setCreatingGroup(true);
     try {
-      await seedStarterPack(user.uid, profile);
+      const members = groupMembers;
+      const id = await createSalon(user.uid, {
+        name: groupTitle.trim(),
+        statusText: members.length > 0 ? `${members.length} membre${members.length > 1 ? "s" : ""}` : "Groupe ouvert",
+        category: "group",
+        avatarKey: groupAvatarKey,
+        memberNames: members
+      });
+      setActiveSalonId(id);
+      setMobileShowChat(true);
+      setShowNewGroupModal(false);
+      setGroupTitle("");
+      setGroupMembers([]);
       triggerPopSound("sticker");
-      showToast("Salons & équipe Pop Street chargés !");
+      showToast("Groupe créé !");
     } finally {
-      setSeeding(false);
+      setCreatingGroup(false);
     }
   };
 
@@ -188,617 +526,1102 @@ export function SalonScreen() {
     return `${m}:${String(s).padStart(2, "0")}`;
   };
 
-  return (
-    <div className="flex-1 flex min-h-[calc(100vh-4rem)] lg:h-screen overflow-hidden">
-      {/* Middle Column: Salon Directory */}
-      <section
-        aria-label="Liste des salons"
-        className={`${
-          mobileShowChat ? "hidden lg:flex" : "flex"
-        } w-full lg:w-80 xl:w-96 shrink-0 flex-col border-r-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low`}
-      >
-        {/* Directory Header */}
-        <div className="p-4 border-b-2 border-light-on-background dark:border-dark-outline-variant flex items-center justify-between">
-          <div>
-            <h1 className="font-headline text-xl font-extrabold">kris&amp;her</h1>
-            <span className="font-label text-[11px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Pop Street · {theme === "dark" ? "Nocturne" : "Diurne"}
-            </span>
-          </div>
+  const renderPersonStripCard = (person: PersonBubbleProfile, variant: "self" | "chat" | "discover") => {
+    const hasThought = Boolean(person.thoughtText);
+    const hasMusic = person.thoughtMusicPreset !== "none";
+    const playKey = `strip-${person.id}`;
+    const isPlaying = playingMusicId === playKey;
+    return (
+      <div key={person.id} className="shrink-0 flex flex-col items-center gap-1 max-w-[82px]">
+        <div className="relative">
           <button
             type="button"
-            aria-label="Nouvelle discussion"
-            title="Nouveau salon ou contact"
-            onClick={() => setScreen("contacts")}
-            className="w-10 h-10 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm flex items-center justify-center hover:-translate-y-0.5 transition-transform cursor-pointer"
+            onClick={() => {
+              triggerPopSound("tap");
+              setSelectedBubblePerson(person);
+            }}
+            className="flex flex-col items-center group cursor-pointer"
           >
-            <SquarePen className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Search & Filters */}
-        <div className="p-3.5 border-b-2 border-light-outline-variant/60 dark:border-dark-outline-variant flex flex-col gap-3">
-          <label className="flex items-center gap-2 px-3 py-2 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline">
-            <Search className="w-4 h-4 text-light-on-surface-variant dark:text-dark-on-surface-variant shrink-0" />
-            <input
-              type="search"
-              value={threadSearch}
-              onChange={(e) => setThreadSearch(e.target.value)}
-              placeholder="Chercher un pote ou un salon..."
-              className="w-full bg-transparent outline-none text-sm"
-            />
-          </label>
-
-          <nav aria-label="Filtres de salons" className="grid grid-cols-4 gap-1.5">
-            {(
-              [
-                { id: "all", label: "Tous" },
-                { id: "unread", label: "Non lues" },
-                { id: "pinned", label: "Favoris" },
-                { id: "group", label: "Groupes" }
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setThreadFilter(f.id)}
-                className={`py-1.5 px-1 rounded-sm border font-label text-[11px] uppercase truncate cursor-pointer ${
-                  threadFilter === f.id
-                    ? "bg-pop-pink text-light-on-background border-light-on-background font-bold"
-                    : "bg-light-surface-container-lowest dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant"
+            {(hasThought || hasMusic) && (
+              <span
+                className={`mb-1 px-1.5 py-0.5 rounded-sm border border-light-on-background text-[9px] font-label font-bold max-w-[78px] truncate whitespace-nowrap ${
+                  variant === "discover"
+                    ? "bg-light-surface-container-lowest text-light-on-background"
+                    : "bg-pop-yellow text-light-on-background"
                 }`}
               >
-                {f.label}
-              </button>
-            ))}
-          </nav>
-        </div>
+                {person.thoughtText ? person.thoughtText.slice(0, 12) : "Bulle ♪"}
+              </span>
+            )}
 
-        {/* Conversations List */}
-        <div className="flex-1 overflow-y-auto p-2.5 flex flex-col gap-2">
-          {salons.length === 0 ? (
-            <div className="p-6 text-center flex flex-col items-center gap-3 my-auto">
-              <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                Aucune discussion pour le moment.
-              </p>
-              <button
-                type="button"
-                onClick={() => setScreen("contacts")}
-                className="w-full py-2.5 px-3 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
-              >
-                Créer un salon
-              </button>
-              <button
-                type="button"
-                disabled={seeding}
-                onClick={() => void handleSeedPack()}
-                className="w-full py-2.5 px-3 rounded-md bg-light-secondary-container text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{seeding ? "Chargement..." : "Charger équipe Pop Street"}</span>
-              </button>
+            <div
+              className={`w-12 h-12 rounded-xl overflow-hidden border-2 transition-transform group-hover:-translate-y-0.5 ${
+                variant === "self"
+                  ? "border-light-primary ring-2 ring-pop-pink"
+                  : variant === "chat"
+                    ? "border-light-on-background dark:border-dark-outline"
+                    : "border-dashed border-light-on-background/60 dark:border-dark-outline/70 opacity-90"
+              }`}
+            >
+              <img
+                src={resolveAvatarSrc(person.avatarKey, person.photoDataUrl)}
+                alt={person.name}
+                className="w-full h-full object-cover"
+              />
             </div>
-          ) : filteredSalons.length === 0 ? (
-            <div className="p-6 text-center font-body text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">
-              Aucun salon dans ce filtre.
-            </div>
-          ) : (
-            filteredSalons.map((s) => {
-              const selected = activeSalon?.id === s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => handleSelectSalon(s.id)}
-                  className={`w-full p-3 rounded-md border-2 text-left flex items-center gap-3 transition-all cursor-pointer ${
-                    selected
-                      ? "bg-pop-yellow text-light-on-background border-light-on-background pop-shadow-sm"
-                      : "bg-light-surface-container-lowest dark:bg-dark-surface-container border-light-outline-variant dark:border-dark-outline-variant hover:border-light-on-background"
-                  }`}
-                >
-                  <img
-                    src={getArtworkSrc(s.avatarKey)}
-                    alt={s.name}
-                    className="w-11 h-11 rounded-md object-cover border-2 border-light-on-background shrink-0"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-title font-bold text-sm truncate">{s.name}</span>
-                      {s.pinned && <Star className="w-3.5 h-3.5 shrink-0" fill="currentColor" />}
-                    </div>
-                    <p
-                      className={`font-body text-xs truncate ${
-                        selected
-                          ? "text-light-on-background/80"
-                          : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
-                      }`}
-                    >
-                      {s.lastMessageText || s.statusText || "Salon prêt"}
-                    </p>
-                  </div>
-                </button>
-              );
-            })
+          </button>
+
+          {hasMusic && (
+            <button
+              type="button"
+              aria-label={isPlaying ? "Pause musique" : "Écouter bulle musicale"}
+              onClick={() => togglePersonMusic(playKey, person.thoughtMusicPreset)}
+              className={`absolute -bottom-1 -right-1 w-6 h-6 rounded-full border border-light-on-background flex items-center justify-center cursor-pointer ${
+                isPlaying ? "bg-light-primary text-light-on-primary" : "bg-pop-yellow text-light-on-background"
+              }`}
+            >
+              {isPlaying ? <Pause className="w-3 h-3" /> : <Music className="w-3 h-3" />}
+            </button>
           )}
         </div>
-      </section>
+        <button
+          type="button"
+          onClick={() => {
+            triggerPopSound("tap");
+            setSelectedBubblePerson(person);
+          }}
+          className="font-label text-[10px] truncate max-w-[76px] text-center cursor-pointer"
+        >
+          {variant === "self" ? "Ma bulle" : person.name.split(/\s+/)[0]}
+        </button>
+      </div>
+    );
+  };
 
-      {/* Main Stage: Active Conversation Canvas */}
-      <main
-        className={`${
-          mobileShowChat ? "flex" : "hidden lg:flex"
-        } flex-1 min-w-0 flex-col bg-light-background dark:bg-dark-background`}
-      >
-        {!activeSalon ? (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-4">
-            <div className="w-20 h-20 rounded-lg bg-pop-pink border-2 border-light-on-background pop-shadow overflow-hidden">
-              <img src="/artwork/kris-mascot.jpg" alt="kris&her" className="w-full h-full object-cover" />
-            </div>
-            <h2 className="font-headline text-2xl font-bold">Sélectionne ou crée un salon</h2>
-            <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant max-w-md">
-              Invite tes amis, lance un salon de groupe ou teste l&apos;équipe Pop Street pour envoyer messages, notes vocales et stickers.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-3">
+  return (
+    <div className="flex-1 flex flex-col min-h-[calc(100vh-4rem)] lg:min-h-[calc(100vh-2.6rem)] overflow-hidden">
+      {/* Top Strip: Self + Active Discussions + Discover Profiles */}
+      <div className="px-4 pt-2.5 pb-2 border-b-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-end gap-4 overflow-x-auto shrink-0">
+        {selfBubble && renderPersonStripCard(selfBubble, "self")}
+
+        {activeChatBubbles.length > 0 && (
+          <div className="flex items-end gap-3 pl-3 border-l-2 border-light-outline-variant/60 dark:border-dark-outline-variant">
+            {activeChatBubbles.map((p) => renderPersonStripCard(p, "chat"))}
+          </div>
+        )}
+
+        {discoverBubbles.length > 0 && (
+          <div className="flex items-end gap-3 pl-3 border-l-2 border-dashed border-light-outline-variant/70 dark:border-dark-outline-variant">
+            {discoverBubbles.map((p) => renderPersonStripCard(p, "discover"))}
+          </div>
+        )}
+
+        {activeChatBubbles.length === 0 && discoverBubbles.length === 0 && (
+          <div className="flex items-center gap-2 pb-1 pl-2 border-l-2 border-light-outline-variant/60 dark:border-dark-outline-variant">
+            {selfBubble && !selfBubble.thoughtText && (
               <button
                 type="button"
-                onClick={() => setScreen("contacts")}
-                className="px-5 py-2.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-semibold cursor-pointer"
+                onClick={() => setSelectedBubblePerson(selfBubble)}
+                className="px-3 py-1.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-[11px] uppercase font-bold whitespace-nowrap cursor-pointer"
               >
-                Nouveau salon
+                + Ma bulle de pensée
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setScreen("contacts")}
+              className="px-3 py-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline font-label text-[11px] uppercase font-semibold whitespace-nowrap cursor-pointer"
+            >
+              + Ajouter des amis
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Main Split Workspace */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        {/* Left Directory Column */}
+        <section
+          aria-label="Liste des salons"
+          className={`${
+            mobileShowChat ? "hidden lg:flex" : "flex"
+          } w-full lg:w-76 xl:w-84 shrink-0 flex-col border-r-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low`}
+        >
+          <div className="p-3.5 border-b-2 border-light-outline-variant/50 dark:border-dark-outline-variant flex items-center justify-between gap-2">
+            <h1 className="font-headline text-lg font-extrabold">Salons</h1>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowNewGroupModal(true)}
+                className="px-2.5 py-1.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-[11px] uppercase font-bold inline-flex items-center gap-1 hover:-translate-y-0.5 transition-transform cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Groupe</span>
               </button>
               <button
                 type="button"
-                disabled={seeding}
-                onClick={() => void handleSeedPack()}
-                className="px-5 py-2.5 rounded-md bg-light-secondary-container text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
+                onClick={() => setScreen("contacts")}
+                aria-label="Contacts"
+                title="Ajouter un contact"
+                className="p-1.5 rounded-md border-2 border-light-on-background dark:border-dark-outline hover:bg-pop-pink hover:text-light-on-background cursor-pointer"
               >
-                {seeding ? "Chargement..." : "Charger équipe Pop Street"}
+                <Users className="w-4 h-4" />
               </button>
             </div>
           </div>
-        ) : (
-          <>
-            {/* Stage Header */}
-            <header className="px-4 py-3 border-b-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setMobileShowChat(false)}
-                  aria-label="Retour aux salons"
-                  className="lg:hidden p-2 rounded-md border-2 border-light-on-background cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                </button>
-                <img
-                  src={getArtworkSrc(activeSalon.avatarKey)}
-                  alt={activeSalon.name}
-                  className="w-10 h-10 rounded-md object-cover border-2 border-light-on-background shrink-0"
-                />
-                <div className="min-w-0">
-                  <h2 className="font-headline text-base md:text-lg font-bold truncate">
-                    {activeSalon.name}
-                  </h2>
-                  <p className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                    {activeSalon.category === "group" && activeSalon.memberNames.length > 0
-                      ? `${activeSalon.memberNames.join(", ")}`
-                      : activeSalon.statusText || "Salon Pop Street"}
-                  </p>
-                </div>
-              </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+          <div className="p-3 border-b border-light-outline-variant/40 dark:border-dark-outline-variant flex flex-col gap-2">
+            <label className="flex items-center gap-2 px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-on-background/40 dark:border-dark-outline">
+              <Search className="w-4 h-4 text-light-on-surface-variant shrink-0" />
+              <input
+                type="search"
+                value={threadSearch}
+                onChange={(e) => setThreadSearch(e.target.value)}
+                placeholder="Rechercher..."
+                className="w-full bg-transparent outline-none text-sm"
+              />
+            </label>
+
+            <div className="grid grid-cols-3 gap-1">
+              {(
+                [
+                  { id: "all", label: "Tous" },
+                  { id: "pinned", label: "Favoris" },
+                  { id: "group", label: "Groupes" }
+                ] as const
+              ).map((f) => (
                 <button
+                  key={f.id}
                   type="button"
-                  aria-label="Rechercher dans le salon"
-                  onClick={() => setShowInChatSearch((v) => !v)}
-                  className={`w-10 h-10 rounded-md border-2 flex items-center justify-center cursor-pointer ${
-                    showInChatSearch
-                      ? "bg-pop-yellow text-light-on-background border-light-on-background"
-                      : "border-light-outline-variant dark:border-dark-outline-variant hover:border-light-on-background"
+                  onClick={() => setThreadFilter(f.id)}
+                  className={`py-1 rounded-sm font-label text-[11px] uppercase cursor-pointer ${
+                    threadFilter === f.id
+                      ? "bg-pop-pink text-light-on-background font-bold border border-light-on-background"
+                      : "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
                   }`}
                 >
-                  <Search className="w-4 h-4" />
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1.5">
+            {salons.length === 0 ? (
+              <div className="p-5 text-center flex flex-col items-center gap-3 my-auto">
+                <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Aucune discussion pour l&apos;instant.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleCreatePersonalSpace()}
+                  className="w-full py-2.5 px-3 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                >
+                  Ouvrir mon espace perso
                 </button>
                 <button
                   type="button"
-                  aria-label="Épingler le salon"
-                  onClick={() => void handleTogglePin()}
-                  className={`w-10 h-10 rounded-md border-2 flex items-center justify-center cursor-pointer ${
-                    activeSalon.pinned
-                      ? "bg-pop-yellow text-light-on-background border-light-on-background"
-                      : "border-light-outline-variant dark:border-dark-outline-variant hover:border-light-on-background"
-                  }`}
+                  onClick={() => setShowNewGroupModal(true)}
+                  className="w-full py-2 px-3 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
                 >
-                  <Star className="w-4 h-4" fill={activeSalon.pinned ? "currentColor" : "none"} />
+                  Créer un groupe
                 </button>
                 <button
                   type="button"
-                  aria-label="Appel vocal"
-                  onClick={() => {
-                    triggerPopSound("tap");
-                    setActiveCall({ mode: "audio", muted: false, camOff: true, seconds: 0 });
-                  }}
-                  className="w-10 h-10 rounded-md border-2 border-light-outline-variant dark:border-dark-outline-variant hover:border-light-on-background flex items-center justify-center cursor-pointer"
+                  onClick={() => setScreen("contacts")}
+                  className="w-full py-2 px-3 rounded-md bg-light-secondary-container text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Phone className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Appel vidéo"
-                  onClick={() => {
-                    triggerPopSound("tap");
-                    setActiveCall({ mode: "video", muted: false, camOff: false, seconds: 0 });
-                  }}
-                  className="w-10 h-10 rounded-md border-2 border-light-outline-variant dark:border-dark-outline-variant hover:border-light-on-background flex items-center justify-center cursor-pointer"
-                >
-                  <Video className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Supprimer le salon"
-                  onClick={() => setConfirmDeleteSalon((v) => !v)}
-                  className="w-10 h-10 rounded-md border-2 border-light-outline-variant dark:border-dark-outline-variant hover:border-light-error text-light-error flex items-center justify-center cursor-pointer"
-                >
-                  <Trash2 className="w-4 h-4" />
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Ajouter un ami</span>
                 </button>
               </div>
-            </header>
-
-            {/* In-chat Search Bar */}
-            {showInChatSearch && (
-              <div className="px-4 py-2 bg-light-surface-container-low dark:bg-dark-surface-container border-b-2 border-light-outline-variant flex items-center gap-2">
-                <Search className="w-4 h-4 shrink-0" />
-                <input
-                  type="search"
-                  value={inChatQuery}
-                  onChange={(e) => setInChatQuery(e.target.value)}
-                  placeholder="Rechercher un mot dans cette discussion..."
-                  className="flex-1 bg-transparent outline-none text-sm"
-                />
-                {inChatQuery && (
-                  <button type="button" onClick={() => setInChatQuery("")} className="text-xs font-label uppercase cursor-pointer">
-                    Effacer
-                  </button>
-                )}
+            ) : filteredSalons.length === 0 ? (
+              <div className="p-5 text-center font-body text-xs text-light-on-surface-variant">
+                Aucun résultat.
               </div>
-            )}
-
-            {/* Inline Delete Confirmation */}
-            {confirmDeleteSalon && (
-              <div className="px-4 py-2.5 bg-light-error-container text-light-on-error-container border-b-2 border-light-error flex flex-wrap items-center justify-between gap-2">
-                <span className="font-body text-xs font-semibold">
-                  Supprimer définitivement le salon &laquo; {activeSalon.name} &raquo; ?
-                </span>
-                <div className="flex items-center gap-2">
+            ) : (
+              filteredSalons.map((s) => {
+                const selected = activeSalon?.id === s.id;
+                return (
                   <button
+                    key={s.id}
                     type="button"
-                    onClick={() => setConfirmDeleteSalon(false)}
-                    className="px-3 py-1 rounded-sm bg-light-surface-container-lowest text-light-on-background border border-light-on-background font-label text-xs uppercase cursor-pointer"
+                    onClick={() => handleSelectSalon(s.id)}
+                    className={`w-full p-2.5 rounded-md border-2 text-left flex items-center gap-3 transition-colors cursor-pointer ${
+                      selected
+                        ? "bg-pop-yellow text-light-on-background border-light-on-background"
+                        : "bg-transparent border-transparent hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
+                    }`}
                   >
-                    Annuler
+                    <img
+                      src={resolveAvatarSrc(s.avatarKey)}
+                      alt={s.name}
+                      className="w-10 h-10 rounded-md object-cover border-2 border-light-on-background shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-title font-bold text-sm truncate">{s.name}</span>
+                        {s.pinned && <Star className="w-3 h-3 shrink-0" fill="currentColor" />}
+                      </div>
+                      <p
+                        className={`font-body text-xs truncate ${
+                          selected
+                            ? "text-light-on-background/80"
+                            : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                        }`}
+                      >
+                        {s.lastMessageText || s.statusText || "Nouveau salon"}
+                      </p>
+                    </div>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteCurrentSalon()}
-                    className="px-3 py-1 rounded-sm bg-light-error text-light-on-error border border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
-                  >
-                    Confirmer
-                  </button>
-                </div>
-              </div>
+                );
+              })
             )}
+          </div>
+        </section>
 
-            {/* Active Call Banner HUD */}
-            {activeCall && (
-              <div className="px-4 py-3 bg-pop-pink text-light-on-background border-b-2 border-light-on-background flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={getArtworkSrc(activeSalon.avatarKey)}
-                    alt={activeSalon.name}
-                    className="w-9 h-9 rounded-md object-cover border-2 border-light-on-background"
+        {/* Right Conversation Canvas (Works even with 0 friends & 0 salons!) */}
+        <main
+          className={`${
+            mobileShowChat ? "flex" : "hidden lg:flex"
+          } flex-1 min-w-0 flex-col bg-light-background dark:bg-dark-background`}
+        >
+          {/* Active Call HUD (Available anywhere, even with 0 friends) */}
+          {activeCall && (
+            <div className="px-4 py-3 bg-pop-pink text-light-on-background border-b-2 border-light-on-background flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {activeCall.mode === "video" && activeCall.hasVideoTrack && !activeCall.camOff ? (
+                  <video
+                    ref={localVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className="w-24 h-16 rounded-md object-cover border-2 border-light-on-background bg-black"
                   />
-                  <div>
-                    <div className="font-title font-bold text-sm">
-                      {activeCall.mode === "video" ? "Appel vidéo" : "Appel vocal"} · {activeSalon.name}
-                    </div>
-                    <div className="font-label text-xs tabular-nums">
-                      En cours · {formatTimer(activeCall.seconds)}
-                    </div>
+                ) : (
+                  <img
+                    src={resolveAvatarSrc(activeSalon?.avatarKey || profile?.avatarKey, profile?.photoDataUrl)}
+                    alt="Appel"
+                    className="w-11 h-11 rounded-md object-cover border-2 border-light-on-background"
+                  />
+                )}
+                <div>
+                  <div className="font-title font-bold text-sm">
+                    {activeCall.mode === "video" ? "Appel vidéo" : "Appel audio"}
+                    {activeCall.label || activeSalon?.name ? ` · ${activeCall.label || activeSalon?.name}` : ""} ·{" "}
+                    {formatTimer(activeCall.seconds)}
+                  </div>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="font-label text-[11px] uppercase">
+                      {activeCall.muted ? "Micro coupé" : activeCall.hasStream ? "Micro actif" : "Audio local"}
+                    </span>
+                    {!activeCall.muted && activeCall.hasStream && (
+                      <div className="flex items-center gap-0.5 h-3">
+                        {[0.5, 0.9, 0.7, 1].map((mult, idx) => (
+                          <span
+                            key={idx}
+                            className="w-1 bg-light-on-background rounded-full transition-all"
+                            style={{
+                              height: `${Math.max(3, Math.round(12 * Math.max(0.2, callMicLevel) * mult))}px`
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-label="Tester sonnerie"
+                  title="Tester sonnerie"
+                  onClick={() => playCallTone("ring")}
+                  className="p-2 rounded-md bg-white border-2 border-light-on-background cursor-pointer"
+                >
+                  <Volume2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={activeCall.muted ? "Réactiver le micro" : "Couper le micro"}
+                  title={activeCall.muted ? "Réactiver micro" : "Couper micro"}
+                  onClick={handleToggleCallMute}
+                  className={`p-2 rounded-md border-2 border-light-on-background cursor-pointer ${
+                    activeCall.muted ? "bg-pop-yellow" : "bg-white"
+                  }`}
+                >
+                  {activeCall.muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  aria-label={activeCall.mode === "video" && !activeCall.camOff ? "Couper la caméra" : "Activer la caméra"}
+                  title={activeCall.mode === "video" && !activeCall.camOff ? "Couper caméra" : "Activer caméra"}
+                  onClick={() => void handleToggleCallCam()}
+                  className={`p-2 rounded-md border-2 border-light-on-background cursor-pointer ${
+                    activeCall.mode === "video" && !activeCall.camOff ? "bg-pop-yellow" : "bg-white"
+                  }`}
+                >
+                  {activeCall.mode === "video" && !activeCall.camOff ? (
+                    <Video className="w-4 h-4" />
+                  ) : (
+                    <VideoOff className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleEndCall}
+                  className="px-3.5 py-2 rounded-md bg-light-error text-white border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <PhoneOff className="w-4 h-4" />
+                  <span>Fin</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!activeSalon ? (
+            /* Clean Empty State with Working Audio, Call, Music & Personal Space Tools */
+            <div className="flex-1 overflow-y-auto p-6 md:p-10 flex flex-col items-center justify-center gap-6">
+              <div className="max-w-lg w-full flex flex-col items-center text-center gap-3">
+                <div className="w-20 h-20 rounded-xl bg-pop-pink border-2 border-light-on-background pop-shadow overflow-hidden">
+                  <img
+                    src={resolveAvatarSrc(profile?.avatarKey, profile?.photoDataUrl)}
+                    alt="Mon profil"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <h2 className="font-headline text-2xl font-bold">Prêt à discuter</h2>
+                <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Tu n&apos;as pas encore d&apos;amis ni de conversation. Ouvre ton espace perso ou utilise l&apos;audio et les appels dès maintenant.
+                </p>
+
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => void handleCreatePersonalSpace()}
+                    className="px-4 py-2.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold cursor-pointer"
+                  >
+                    Ouvrir mon espace perso
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewGroupModal(true)}
+                    className="px-4 py-2.5 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
+                  >
+                    Nouveau groupe
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScreen("contacts")}
+                    className="px-4 py-2.5 rounded-md bg-light-secondary-container text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
+                  >
+                    Ajouter un ami
+                  </button>
+                </div>
+              </div>
+
+              {/* Working Audio & Voice Studio Panel (No Friends Needed!) */}
+              <div className="max-w-lg w-full rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-5 pop-shadow flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-headline text-base font-bold">Studio Audio &amp; Appels</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleStartCall("audio")}
+                      className="px-3 py-1.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-[11px] uppercase font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      <span>Appel audio</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleStartCall("video")}
+                      className="px-3 py-1.5 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background font-label text-[11px] uppercase font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      <span>Appel vidéo</span>
+                    </button>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveCall((prev) => (prev ? { ...prev, muted: !prev.muted } : null))}
-                    className={`p-2 rounded-md border-2 border-light-on-background cursor-pointer ${
-                      activeCall.muted ? "bg-pop-yellow" : "bg-light-surface-container-lowest"
-                    }`}
-                    aria-label={activeCall.muted ? "Réactiver micro" : "Couper micro"}
-                  >
-                    {activeCall.muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                  </button>
-                  {activeCall.mode === "video" && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveCall((prev) => (prev ? { ...prev, camOff: !prev.camOff } : null))}
-                      className={`p-2 rounded-md border-2 border-light-on-background cursor-pointer ${
-                        activeCall.camOff ? "bg-pop-yellow" : "bg-light-surface-container-lowest"
-                      }`}
-                      aria-label={activeCall.camOff ? "Activer caméra" : "Couper caméra"}
-                    >
-                      {activeCall.camOff ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setActiveCall(null)}
-                    className="px-3 py-2 rounded-md bg-light-error text-light-on-error border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <PhoneOff className="w-4 h-4" />
-                    <span>Raccrocher</span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* Messages Canvas */}
-            <div className="flex-1 overflow-y-auto p-4 md:p-6 flex flex-col gap-3">
-              {visibleMessages.length === 0 ? (
-                <div className="my-auto text-center flex flex-col items-center gap-2 py-10">
-                  <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    {inChatQuery
-                      ? "Aucun message ne correspond à cette recherche."
-                      : "Aucun message pour le moment. Envoie le premier message, une note vocale ou un sticker !"}
-                  </p>
-                </div>
-              ) : (
-                visibleMessages.map((msg: SalonMessage) => {
-                  const isMine = msg.ownerId === user?.uid;
-                  const timeStr = msg.createdAt?.toDate
-                    ? msg.createdAt.toDate().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
-                    : "À l'instant";
-
-                  return (
-                    <div
-                      key={msg.id}
-                      className={`flex items-end gap-2 group ${isMine ? "justify-end" : "justify-start"}`}
-                    >
-                      {!isMine && (
-                        <img
-                          src={getArtworkSrc(msg.senderAvatarKey)}
-                          alt={msg.senderName}
-                          className="w-8 h-8 rounded-md object-cover border border-light-on-background shrink-0"
-                        />
-                      )}
-
-                      <div className={`max-w-[78%] sm:max-w-md flex flex-col ${isMine ? "items-end" : "items-start"} gap-1`}>
-                        {msg.type === "sticker" ? (
-                          <div
-                            className={`p-3 rounded-lg ${msg.stickerFrameClass || "bg-pop-pink"} border-2 border-light-on-background pop-shadow-sm flex flex-col items-center gap-1.5`}
-                          >
-                            <img
-                              src={getArtworkSrc(msg.stickerImgKey)}
-                              alt={msg.stickerTag}
-                              className="w-32 h-32 rounded-md object-cover border-2 border-light-on-background bg-light-surface-container-lowest"
-                            />
-                            <span className="px-2.5 py-0.5 rounded-sm bg-light-surface-container-lowest text-light-on-background border border-light-on-background font-label text-xs uppercase font-bold">
-                              {msg.stickerTag || "POP"}
-                            </span>
-                          </div>
-                        ) : msg.type === "audio" ? (
-                          <div
-                            className={`px-4 py-3 rounded-lg border-2 border-light-on-background pop-shadow-sm flex items-center gap-3 ${
-                              isMine
-                                ? "bg-pop-yellow text-light-on-background"
-                                : "bg-light-surface-container-lowest dark:bg-dark-surface-container"
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => triggerPopSound("send")}
-                              aria-label="Écouter la note vocale"
-                              className="w-8 h-8 rounded-sm bg-light-surface-container-lowest text-light-on-background border border-light-on-background flex items-center justify-center cursor-pointer"
-                            >
-                              <Volume2 className="w-4 h-4" />
-                            </button>
-                            <div className="flex items-center gap-1">
-                              {[10, 18, 12, 22, 16, 20, 11, 15].map((h, i) => (
-                                <span
-                                  key={i}
-                                  className="w-1 bg-light-on-background rounded-xs"
-                                  style={{ height: `${h}px` }}
-                                />
-                              ))}
-                            </div>
-                            <span className="font-label text-xs font-semibold tabular-nums">
-                              {formatTimer(msg.audioDurationSec || 4)}
-                            </span>
-                          </div>
-                        ) : (
-                          <div
-                            className={`px-4 py-2.5 rounded-lg border-2 border-light-on-background pop-shadow-sm font-body text-sm break-words ${
-                              isMine
-                                ? "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
-                                : "bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface"
-                            }`}
-                          >
-                            {msg.text}
-                          </div>
-                        )}
-
-                        <div className="flex items-center gap-1.5 px-1">
-                          <span className="font-label text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                            {timeStr}
-                          </span>
-                          {isMine && (settings?.readReceipts ?? true) && msg.readByOwner && (
-                            <CheckCheck className="w-3.5 h-3.5 text-light-tertiary dark:text-dark-tertiary" />
-                          )}
-                          {isMine && (
-                            <button
-                              type="button"
-                              aria-label="Supprimer le message"
-                              onClick={() => void deleteSalonMessage(activeSalon.id, msg.id)}
-                              className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-light-error transition-opacity cursor-pointer"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
+                {/* Standalone Dictaphone Recorder */}
+                {isRecordingVoice ? (
+                  <div className="flex items-center justify-between gap-3 px-4 py-2.5 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background">
+                    <div className="flex items-center gap-2">
+                      <span className="font-label text-xs uppercase font-bold tabular-nums">
+                        Enregistrement · {formatTimer(voiceSeconds)}
+                      </span>
+                      <div className="flex items-center gap-0.5 h-4">
+                        {[0.5, 0.9, 0.7, 1, 0.6].map((mult, idx) => (
+                          <span
+                            key={idx}
+                            className="w-1 bg-light-on-background rounded-full transition-all"
+                            style={{ height: `${Math.max(4, Math.round(16 * Math.max(0.25, voiceLevel) * mult))}px` }}
+                          />
+                        ))}
                       </div>
                     </div>
-                  );
-                })
-              )}
-              <div ref={streamEndRef} />
-            </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCancelVoiceRecording}
+                        className="px-2.5 py-1 rounded-sm bg-white border border-light-on-background font-label text-xs uppercase cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSendVoiceNote()}
+                        className="px-3 py-1 rounded-sm bg-pop-yellow border border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                      >
+                        Terminer
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleStartVoiceRecording()}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                    >
+                      <Mic className="w-4 h-4" />
+                      <span>Enregistrer un vocal</span>
+                    </button>
 
-            {/* Sticker Quick Picker Drawer */}
-            {showStickerDrawer && (
-              <div className="px-4 py-3 border-t-2 border-light-on-background bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-label text-xs uppercase font-semibold">
-                    Stickers prêts à envoyer ({stickers.length})
+                    {localTestClip && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleVoiceNotePlayback("local-test", localTestClip.audioDataUrl, localTestClip.durationSec)
+                        }
+                        className="inline-flex items-center gap-2 px-3.5 py-2 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
+                      >
+                        {playingVoiceId === "local-test" ? (
+                          <Pause className="w-3.5 h-3.5" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5" />
+                        )}
+                        <span>Écouter ({localTestClip.durationSec}s)</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Playable Music Bubbles */}
+                <div className="flex flex-col gap-1.5 pt-2 border-t border-light-outline-variant/60">
+                  <span className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                    Sons pour ta bulle de pensée
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {MUSIC_PRESETS.filter((m) => m.id !== "none").map((m) => {
+                      const key = `preview-${m.id}`;
+                      const playing = playingMusicId === key;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => togglePersonMusic(key, m.id)}
+                          className={`px-2.5 py-2 rounded-md border-2 font-label text-xs flex items-center justify-center gap-1.5 cursor-pointer ${
+                            playing
+                              ? "bg-pop-yellow text-light-on-background border-light-on-background font-bold"
+                              : "bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant"
+                          }`}
+                        >
+                          {playing ? <Pause className="w-3.5 h-3.5" /> : <Music className="w-3.5 h-3.5" />}
+                          <span className="truncate">{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Conversation Header: Participant Heads + Thought Bubbles + Mention Watchers */}
+              <header className="px-4 py-3 border-b-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => setMobileShowChat(false)}
+                      aria-label="Retour"
+                      className="lg:hidden p-2 rounded-md border-2 border-light-on-background cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                    <h2 className="font-headline text-lg font-bold truncate">{activeSalon.name}</h2>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      aria-label="Rechercher"
+                      onClick={() => setShowInChatSearch((v) => !v)}
+                      className={`w-9 h-9 rounded-md border-2 flex items-center justify-center cursor-pointer ${
+                        showInChatSearch
+                          ? "bg-pop-yellow text-light-on-background border-light-on-background"
+                          : "border-light-outline-variant dark:border-dark-outline-variant"
+                      }`}
+                    >
+                      <Search className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Favori"
+                      onClick={() => void updateSalonMeta(activeSalon.id, { pinned: !activeSalon.pinned })}
+                      className={`w-9 h-9 rounded-md border-2 flex items-center justify-center cursor-pointer ${
+                        activeSalon.pinned
+                          ? "bg-pop-yellow text-light-on-background border-light-on-background"
+                          : "border-light-outline-variant dark:border-dark-outline-variant"
+                      }`}
+                    >
+                      <Star className="w-4 h-4" fill={activeSalon.pinned ? "currentColor" : "none"} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Appel vocal"
+                      onClick={() => void handleStartCall("audio")}
+                      className="w-9 h-9 rounded-md border-2 border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center hover:bg-pop-yellow hover:text-light-on-background cursor-pointer"
+                    >
+                      <Phone className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Appel vidéo"
+                      onClick={() => void handleStartCall("video")}
+                      className="w-9 h-9 rounded-md border-2 border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center hover:bg-pop-pink hover:text-light-on-background cursor-pointer"
+                    >
+                      <Video className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Supprimer le salon"
+                      onClick={() => setConfirmDeleteSalon((v) => !v)}
+                      className="w-9 h-9 rounded-md border-2 border-light-outline-variant dark:border-dark-outline-variant text-light-error flex items-center justify-center cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Heads & Thought Bubbles Bar inside Discussion */}
+                {(conversationParticipants.length > 0 || watcherBubbles.length > 0) && (
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    {conversationParticipants.length > 0 && (
+                      <div className="flex items-center gap-2 overflow-x-auto py-0.5">
+                        {conversationParticipants.map((p) => {
+                          const playKey = `header-${p.id}`;
+                          const isPlaying = playingMusicId === playKey;
+                          const hasThought = Boolean(p.thoughtText);
+                          const hasMusic = p.thoughtMusicPreset !== "none";
+                          return (
+                            <div
+                              key={p.id}
+                              className="flex items-center gap-2 pr-2.5 pl-1 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-on-background/40 dark:border-dark-outline shrink-0"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setSelectedBubblePerson(p)}
+                                className="flex items-center gap-2 text-left cursor-pointer"
+                              >
+                                <img
+                                  src={resolveAvatarSrc(p.avatarKey, p.photoDataUrl)}
+                                  alt={p.name}
+                                  className="w-8 h-8 rounded-md object-cover border border-light-on-background"
+                                />
+                                <div className="max-w-[170px]">
+                                  <div className="font-title text-xs font-bold truncate">{p.name}</div>
+                                  {hasThought && (
+                                    <div className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                                      &laquo; {p.thoughtText} &raquo;
+                                    </div>
+                                  )}
+                                </div>
+                              </button>
+
+                              {hasMusic && (
+                                <button
+                                  type="button"
+                                  aria-label={isPlaying ? "Pause musique" : "Écouter bulle musicale"}
+                                  onClick={() => togglePersonMusic(playKey, p.thoughtMusicPreset)}
+                                  className="w-7 h-7 rounded-sm bg-pop-yellow text-light-on-background border border-light-on-background flex items-center justify-center shrink-0 cursor-pointer"
+                                >
+                                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Music className="w-3.5 h-3.5" />}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {watcherBubbles.length > 0 && (
+                      <div className="flex items-center gap-1.5 pl-2 border-l-2 border-light-outline-variant/60">
+                        <span className="font-label text-[10px] uppercase text-light-tertiary dark:text-dark-tertiary">
+                          Regardent
+                        </span>
+                        {watcherBubbles.map((w) => (
+                          <div key={w.id} className="relative group">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedBubblePerson(w)}
+                              title={`${w.name} regarde cette discussion`}
+                              className="w-8 h-8 rounded-full overflow-hidden border-2 border-pop-pink bg-pop-yellow cursor-pointer"
+                            >
+                              <img
+                                src={resolveAvatarSrc(w.avatarKey, w.photoDataUrl)}
+                                alt={w.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Retirer ${w.name}`}
+                              onClick={() => void handleDismissWatcher(w.name)}
+                              className="hidden group-hover:flex absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-white text-[9px] items-center justify-center cursor-pointer"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </header>
+
+              {/* In-chat Search */}
+              {showInChatSearch && (
+                <div className="px-4 py-2 bg-light-surface-container-low dark:bg-dark-surface-container border-b border-light-outline-variant flex items-center gap-2">
+                  <Search className="w-4 h-4 shrink-0" />
+                  <input
+                    type="search"
+                    value={inChatQuery}
+                    onChange={(e) => setInChatQuery(e.target.value)}
+                    placeholder="Filtrer les messages..."
+                    className="flex-1 bg-transparent outline-none text-sm"
+                  />
+                  {inChatQuery && (
+                    <button type="button" onClick={() => setInChatQuery("")} className="text-xs font-label uppercase cursor-pointer">
+                      Effacer
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Delete Salon Confirm */}
+              {confirmDeleteSalon && (
+                <div className="px-4 py-2.5 bg-light-error-container text-light-on-error-container border-b-2 border-light-error flex items-center justify-between gap-2">
+                  <span className="font-body text-xs font-semibold">
+                    Supprimer le salon &laquo; {activeSalon.name} &raquo; ?
                   </span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setScreen("stickers")}
-                      className="font-label text-xs uppercase text-light-primary dark:text-dark-primary underline cursor-pointer"
-                    >
-                      Ouvrir le studio
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowStickerDrawer(false)}
-                      aria-label="Fermer les stickers"
-                      className="p-1 cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-
-                {stickers.length === 0 ? (
-                  <p className="font-body text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant py-2">
-                    Aucun sticker dans le pack. Crée le tien dans le Studio de Stickers !
-                  </p>
-                ) : (
-                  <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
-                    {stickers.map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => void handleSendSticker(st)}
-                        className={`shrink-0 w-24 p-2 rounded-md ${st.frameClass} border-2 border-light-on-background flex flex-col items-center gap-1 hover:-translate-y-0.5 transition-transform cursor-pointer`}
-                      >
-                        <img
-                          src={getArtworkSrc(st.imgKey)}
-                          alt={st.tag}
-                          className="w-full h-16 object-cover rounded-sm border border-light-on-background bg-light-surface-container-lowest"
-                        />
-                        <span className="font-label text-[10px] uppercase font-bold text-light-on-background truncate max-w-full">
-                          {st.tag}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Docked Composer */}
-            <footer className="p-3 md:p-4 border-t-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
-              {isRecordingVoice ? (
-                <div className="flex items-center justify-between gap-3 px-4 py-2 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background">
-                  <div className="flex items-center gap-2">
-                    <Mic className="w-4 h-4" />
-                    <span className="font-label text-xs uppercase font-bold tabular-nums">
-                      Enregistrement vocal · {formatTimer(voiceSeconds)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsRecordingVoice(false)}
-                      className="px-3 py-1.5 rounded-sm bg-light-surface-container-lowest border border-light-on-background font-label text-xs uppercase cursor-pointer"
+                      onClick={() => setConfirmDeleteSalon(false)}
+                      className="px-3 py-1 rounded-sm bg-white text-light-on-background border border-light-on-background font-label text-xs uppercase cursor-pointer"
                     >
                       Annuler
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleSendVoiceNote()}
-                      className="px-3.5 py-1.5 rounded-sm bg-pop-yellow border border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                      onClick={() => {
+                        void deleteSalon(activeSalon.id);
+                        setConfirmDeleteSalon(false);
+                        setMobileShowChat(false);
+                      }}
+                      className="px-3 py-1 rounded-sm bg-light-error text-white border border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
                     >
-                      Envoyer vocal
+                      Supprimer
                     </button>
                   </div>
                 </div>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="Joindre un sticker"
-                    onClick={() => setShowStickerDrawer((v) => !v)}
-                    className={`w-11 h-11 rounded-md border-2 flex items-center justify-center shrink-0 cursor-pointer ${
-                      showStickerDrawer
-                        ? "bg-pop-yellow text-light-on-background border-light-on-background"
-                        : "border-light-on-background dark:border-dark-outline hover:bg-light-surface-container"
-                    }`}
-                  >
-                    <Paperclip className="w-4 h-4" />
-                  </button>
+              )}
 
-                  <div className="flex-1 flex items-center gap-2 px-3.5 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline">
-                    <input
-                      type="text"
-                      maxLength={FIELD_LIMITS.messageTextMax}
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void handleSendText();
-                      }}
-                      placeholder="Balance ton message..."
-                      className="flex-1 bg-transparent outline-none text-sm"
-                    />
-                    <button
-                      type="button"
-                      aria-label="Stickers"
-                      onClick={() => setShowStickerDrawer((v) => !v)}
-                      className="p-1 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-primary cursor-pointer"
-                    >
-                      <Smile className="w-5 h-5" />
-                    </button>
+              {/* Messages Stream */}
+              <div className="flex-1 overflow-y-auto p-4 md:p-6 flex flex-col gap-3">
+                {visibleMessages.length === 0 ? (
+                  <div className="my-auto text-center py-10 font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Écris un message, enregistre une note vocale ou partage une grosse bulle de pensée.
                   </div>
+                ) : (
+                  visibleMessages.map((msg: SalonMessage) => {
+                    const isMine = msg.ownerId === user?.uid;
+                    const isVoicePlaying = playingVoiceId === msg.id;
+                    const timeStr = msg.createdAt?.toDate
+                      ? msg.createdAt.toDate().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+                      : "À l'instant";
 
-                  {draft.trim() ? (
+                    return (
+                      <div
+                        key={msg.id}
+                        className={`flex items-end gap-2 group ${isMine ? "justify-end" : "justify-start"}`}
+                      >
+                        {!isMine && (
+                          <img
+                            src={resolveAvatarSrc(msg.senderAvatarKey)}
+                            alt={msg.senderName}
+                            className="w-8 h-8 rounded-md object-cover border border-light-on-background shrink-0"
+                          />
+                        )}
+
+                        <div className={`max-w-[82%] sm:max-w-lg flex flex-col ${isMine ? "items-end" : "items-start"} gap-1`}>
+                          {msg.type === "thought" ? (
+                            <div className="p-5 rounded-2xl bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow flex flex-col gap-1.5">
+                              <span className="font-label text-[10px] uppercase font-bold">
+                                Bulle de pensée
+                              </span>
+                              <p className="font-headline text-lg md:text-xl font-bold leading-snug break-words">
+                                {msg.text}
+                              </p>
+                            </div>
+                          ) : msg.type === "sticker" ? (
+                            <div
+                              className={`p-3 rounded-lg ${msg.stickerFrameClass || "bg-pop-pink"} border-2 border-light-on-background pop-shadow-sm flex flex-col items-center gap-1.5`}
+                            >
+                              <img
+                                src={resolveAvatarSrc(msg.stickerImgKey)}
+                                alt={msg.stickerTag}
+                                className="w-32 h-32 rounded-md object-cover border-2 border-light-on-background bg-white"
+                              />
+                              <span className="px-2.5 py-0.5 rounded-sm bg-white text-light-on-background border border-light-on-background font-label text-xs uppercase font-bold">
+                                {msg.stickerTag || "POP"}
+                              </span>
+                            </div>
+                          ) : msg.type === "audio" ? (
+                            <div className="px-4 py-3 rounded-lg border-2 border-light-on-background bg-pop-yellow text-light-on-background pop-shadow-sm flex items-center gap-3">
+                              <button
+                                type="button"
+                                aria-label={isVoicePlaying ? "Pause note vocale" : "Écouter note vocale"}
+                                onClick={() =>
+                                  toggleVoiceNotePlayback(msg.id, msg.audioDataUrl, msg.audioDurationSec || 4)
+                                }
+                                className="w-8 h-8 rounded-sm bg-white border border-light-on-background flex items-center justify-center cursor-pointer"
+                              >
+                                {isVoicePlaying ? <Pause className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                              </button>
+                              <div className="flex items-center gap-1">
+                                {[10, 18, 12, 22, 16, 20, 11].map((h, i) => (
+                                  <span
+                                    key={i}
+                                    className={`w-1 bg-light-on-background transition-transform ${
+                                      isVoicePlaying ? "animate-pulse" : ""
+                                    }`}
+                                    style={{ height: `${h}px` }}
+                                  />
+                                ))}
+                              </div>
+                              <span className="font-label text-xs font-semibold tabular-nums">
+                                {formatTimer(msg.audioDurationSec || 4)}
+                              </span>
+                            </div>
+                          ) : (
+                            <div
+                              className={`px-4 py-2.5 rounded-lg border-2 border-light-on-background pop-shadow-sm font-body text-sm break-words ${
+                                isMine
+                                  ? "bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary"
+                                  : "bg-light-surface-container-lowest dark:bg-dark-surface-container"
+                              }`}
+                            >
+                              {msg.text}
+                            </div>
+                          )}
+
+                          <div className="flex items-center gap-1.5 px-1">
+                            <span className="font-label text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                              {timeStr}
+                            </span>
+                            {isMine && (settings?.readReceipts ?? true) && msg.readByOwner && (
+                              <CheckCheck className="w-3.5 h-3.5 text-light-tertiary dark:text-dark-tertiary" />
+                            )}
+                            {isMine && (
+                              <button
+                                type="button"
+                                aria-label="Supprimer"
+                                onClick={() => void deleteSalonMessage(activeSalon.id, msg.id)}
+                                className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-light-error cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={streamEndRef} />
+              </div>
+
+              {/* Mention Helper Bar */}
+              {showMentionBar && (
+                <div className="px-4 py-2 border-t-2 border-light-on-background bg-light-surface-container-low dark:bg-dark-surface-container flex items-center gap-2 overflow-x-auto">
+                  <span className="font-label text-[11px] uppercase shrink-0">Mentionner :</span>
+                  {peopleBubbles.filter((p) => !p.isSelf).length === 0 ? (
                     <button
                       type="button"
-                      aria-label="Envoyer le message"
-                      onClick={() => void handleSendText()}
-                      className="w-11 h-11 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background pop-shadow-sm flex items-center justify-center shrink-0 cursor-pointer"
+                      onClick={() => setScreen("contacts")}
+                      className="text-xs font-label uppercase underline cursor-pointer"
                     >
-                      <Send className="w-4 h-4" />
+                      Ajouter un ami pour le mentionner →
                     </button>
                   ) : (
-                    <button
-                      type="button"
-                      aria-label="Enregistrer une note vocale"
-                      onClick={() => {
-                        triggerPopSound("tap");
-                        setIsRecordingVoice(true);
-                      }}
-                      className="w-11 h-11 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm flex items-center justify-center shrink-0 cursor-pointer"
-                    >
-                      <Mic className="w-4 h-4" />
-                    </button>
+                    peopleBubbles
+                      .filter((p) => !p.isSelf)
+                      .map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => insertMention(p.name)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border border-light-on-background text-xs font-title font-semibold shrink-0 hover:bg-pop-yellow hover:text-light-on-background cursor-pointer"
+                        >
+                          <img
+                            src={resolveAvatarSrc(p.avatarKey, p.photoDataUrl)}
+                            alt={p.name}
+                            className="w-5 h-5 rounded-sm object-cover"
+                          />
+                          <span>@{p.name.split(/\s+/)[0]}</span>
+                        </button>
+                      ))
                   )}
                 </div>
               )}
-            </footer>
-          </>
-        )}
-      </main>
+
+              {/* Sticker Drawer */}
+              {showStickerDrawer && (
+                <div className="px-4 py-3 border-t-2 border-light-on-background bg-light-surface-container-low dark:bg-dark-surface-container flex items-center gap-2.5 overflow-x-auto">
+                  {stickers.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setScreen("stickers")}
+                      className="text-xs font-label uppercase underline cursor-pointer"
+                    >
+                      Créer un sticker dans le studio →
+                    </button>
+                  ) : (
+                    stickers.map((st) => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => void handleSendSticker(st)}
+                        className={`shrink-0 w-20 p-1.5 rounded-md ${st.frameClass} border-2 border-light-on-background flex flex-col items-center gap-1 cursor-pointer`}
+                      >
+                        <img
+                          src={resolveAvatarSrc(st.imgKey)}
+                          alt={st.tag}
+                          className="w-full h-14 object-cover rounded-sm border border-light-on-background bg-white"
+                        />
+                        <span className="font-label text-[10px] uppercase font-bold text-light-on-background truncate max-w-full">
+                          {st.tag}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* Docked Composer */}
+              <footer className="p-3 border-t-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+                {isRecordingVoice ? (
+                  <div className="flex items-center justify-between gap-3 px-4 py-2 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background">
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-label text-xs uppercase font-bold tabular-nums">
+                        Vocal · {formatTimer(voiceSeconds)}
+                      </span>
+                      <div className="flex items-center gap-0.5 h-4">
+                        {[0.5, 0.9, 0.7, 1, 0.6].map((mult, idx) => (
+                          <span
+                            key={idx}
+                            className="w-1 bg-light-on-background rounded-full transition-all"
+                            style={{ height: `${Math.max(4, Math.round(16 * Math.max(0.25, voiceLevel) * mult))}px` }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleCancelVoiceRecording}
+                        className="px-3 py-1 rounded-sm bg-white border border-light-on-background font-label text-xs uppercase cursor-pointer"
+                      >
+                        Annuler
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleSendVoiceNote()}
+                        className="px-3.5 py-1 rounded-sm bg-pop-yellow border border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                      >
+                        Envoyer
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Mentionner quelqu'un"
+                      title="Mentionner un ami (@)"
+                      onClick={() => setShowMentionBar((v) => !v)}
+                      className={`w-10 h-10 rounded-md border-2 flex items-center justify-center shrink-0 cursor-pointer ${
+                        showMentionBar
+                          ? "bg-pop-pink text-light-on-background border-light-on-background"
+                          : "border-light-on-background dark:border-dark-outline"
+                      }`}
+                    >
+                      <AtSign className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Mode grosse bulle de pensée"
+                      title="Envoyer en grosse bulle de pensée"
+                      onClick={() => setAsThoughtBubble((v) => !v)}
+                      className={`w-10 h-10 rounded-md border-2 flex items-center justify-center shrink-0 cursor-pointer ${
+                        asThoughtBubble
+                          ? "bg-pop-yellow text-light-on-background border-light-on-background"
+                          : "border-light-on-background dark:border-dark-outline"
+                      }`}
+                    >
+                      <Cloud className="w-4 h-4" />
+                    </button>
+
+                    <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline">
+                      <input
+                        type="text"
+                        maxLength={FIELD_LIMITS.messageTextMax}
+                        value={draft}
+                        onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") void handleSendText();
+                        }}
+                        placeholder={
+                          asThoughtBubble ? "Ta pensée en gros (@ pour inviter)..." : "Message (@ pour mentionner)..."
+                        }
+                        className="flex-1 bg-transparent outline-none text-sm"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Stickers"
+                        onClick={() => setShowStickerDrawer((v) => !v)}
+                        className="p-0.5 text-light-on-surface-variant hover:text-light-primary cursor-pointer"
+                      >
+                        {showStickerDrawer ? <Paperclip className="w-4 h-4" /> : <Smile className="w-5 h-5" />}
+                      </button>
+                    </div>
+
+                    {draft.trim() ? (
+                      <button
+                        type="button"
+                        aria-label="Envoyer"
+                        onClick={() => void handleSendText()}
+                        className="w-10 h-10 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <Send className="w-4 h-4" />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-label="Note vocale"
+                        onClick={() => void handleStartVoiceRecording()}
+                        className="w-10 h-10 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <Mic className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </footer>
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Quick Create Group Modal */}
+      {showNewGroupModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setShowNewGroupModal(false)}
+        >
+          <div
+            className="max-w-md w-full rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-6 pop-shadow flex flex-col gap-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-headline text-xl font-bold">Nouveau groupe</h2>
+              <button
+                type="button"
+                onClick={() => setShowNewGroupModal(false)}
+                className="w-8 h-8 rounded-md border border-light-on-background flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <input
+              type="text"
+              maxLength={FIELD_LIMITS.salonNameMax}
+              value={groupTitle}
+              onChange={(e) => setGroupTitle(e.target.value)}
+              placeholder="Nom du groupe..."
+              className="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
+            />
+
+            <div className="flex items-center gap-2 overflow-x-auto">
+              {ARTWORK_CATALOG.slice(0, 6).map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setGroupAvatarKey(item.key)}
+                  className={`w-10 h-10 rounded-md overflow-hidden border-2 shrink-0 cursor-pointer ${
+                    groupAvatarKey === item.key ? "border-light-primary ring-2 ring-pop-yellow" : "border-light-on-background/40"
+                  }`}
+                >
+                  <img src={item.src} alt={item.label} className="w-full h-full object-cover" />
+                </button>
+              ))}
+            </div>
+
+            {contacts.length > 0 && (
+              <div className="max-h-40 overflow-y-auto flex flex-col gap-1.5">
+                {contacts.map((c) => {
+                  const checked = groupMembers.includes(c.name);
+                  return (
+                    <label
+                      key={c.id}
+                      className="p-2 rounded-md border border-light-outline-variant flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="font-title text-sm">{c.name}</span>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setGroupMembers((prev) =>
+                            prev.includes(c.name) ? prev.filter((x) => x !== c.name) : [...prev, c.name]
+                          )
+                        }
+                        className="w-4 h-4 accent-light-primary"
+                      />
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={!groupTitle.trim() || creatingGroup}
+              onClick={() => void handleCreateQuickGroup()}
+              className="w-full py-2.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold disabled:opacity-50 cursor-pointer"
+            >
+              {creatingGroup ? "Création..." : "Lancer le groupe"}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

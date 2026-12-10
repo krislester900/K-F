@@ -34,22 +34,31 @@ service cloud.firestore {
       ];
     }
 
+    function isValidMusicPreset(preset) {
+      return preset in ['none', 'lofi', 'pop', 'night', 'funk'];
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
         'uid', 'displayName', 'handle', 'bio', 'avatarKey',
         'bannerColor', 'moodTag', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'uid', 'displayName', 'handle', 'bio', 'avatarKey',
-        'bannerColor', 'moodTag', 'createdAt', 'updatedAt'
+        'uid', 'displayName', 'handle', 'bio', 'avatarKey', 'photoDataUrl',
+        'bannerColor', 'moodTag', 'thoughtText', 'thoughtMusicTitle',
+        'thoughtMusicPreset', 'createdAt', 'updatedAt'
       ])
       && data.uid == userId
       && isValidString(data.displayName, 1, 40)
       && isValidString(data.handle, 1, 32)
       && isValidString(data.bio, 0, 160)
       && isValidString(data.avatarKey, 1, 64)
+      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
       && isValidBannerColor(data.bannerColor)
       && isValidString(data.moodTag, 0, 32)
+      && (!('thoughtText' in data) || isValidString(data.thoughtText, 0, 140))
+      && (!('thoughtMusicTitle' in data) || isValidString(data.thoughtMusicTitle, 0, 60))
+      && (!('thoughtMusicPreset' in data) || isValidMusicPreset(data.thoughtMusicPreset))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -63,6 +72,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'ownerId', 'email', 'phone', 'theme', 'sounds',
         'dumpNotifs', 'readReceipts', 'showLoaderOnStart',
+        'focusMode', 'keepScreenAwake', 'pushNotificationsEnabled',
         'createdAt', 'updatedAt'
       ])
       && data.ownerId == userId
@@ -73,6 +83,9 @@ service cloud.firestore {
       && data.dumpNotifs is bool
       && data.readReceipts is bool
       && data.showLoaderOnStart is bool
+      && (!('focusMode' in data) || data.focusMode in ['off', 'chill', 'deep'])
+      && (!('keepScreenAwake' in data) || data.keepScreenAwake is bool)
+      && (!('pushNotificationsEnabled' in data) || data.pushNotificationsEnabled is bool)
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -83,16 +96,21 @@ service cloud.firestore {
         'favorite', 'note', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'ownerId', 'name', 'phone', 'avatarKey', 'online',
-        'favorite', 'note', 'createdAt', 'updatedAt'
+        'ownerId', 'name', 'phone', 'avatarKey', 'photoDataUrl', 'online',
+        'favorite', 'note', 'thoughtText', 'thoughtMusicTitle',
+        'thoughtMusicPreset', 'createdAt', 'updatedAt'
       ])
       && isValidString(data.ownerId, 1, 128)
       && isValidString(data.name, 1, 40)
       && isValidString(data.phone, 3, 30)
       && isValidString(data.avatarKey, 1, 64)
+      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
       && data.online is bool
       && data.favorite is bool
       && isValidString(data.note, 0, 80)
+      && (!('thoughtText' in data) || isValidString(data.thoughtText, 0, 140))
+      && (!('thoughtMusicTitle' in data) || isValidString(data.thoughtMusicTitle, 0, 60))
+      && (!('thoughtMusicPreset' in data) || isValidMusicPreset(data.thoughtMusicPreset))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -105,7 +123,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'ownerId', 'memberIds', 'name', 'statusText', 'category',
-        'avatarKey', 'memberNames', 'pinned', 'unreadCount',
+        'avatarKey', 'memberNames', 'watcherNames', 'pinned', 'unreadCount',
         'lastMessageText', 'lastMessageSender', 'createdAt', 'updatedAt'
       ])
       && isValidString(data.ownerId, 1, 128)
@@ -119,6 +137,7 @@ service cloud.firestore {
       && isValidString(data.avatarKey, 1, 64)
       && data.memberNames is list
       && data.memberNames.size() <= 20
+      && (!('watcherNames' in data) || (data.watcherNames is list && data.watcherNames.size() <= 20))
       && data.pinned is bool
       && data.unreadCount is int
       && data.unreadCount >= 0
@@ -147,12 +166,12 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'ownerId', 'senderName', 'senderAvatarKey', 'type', 'text',
         'stickerTag', 'stickerFrameClass', 'stickerImgKey',
-        'audioDurationSec', 'readByOwner', 'createdAt'
+        'audioDurationSec', 'audioDataUrl', 'mentions', 'readByOwner', 'createdAt'
       ])
       && isValidString(data.ownerId, 1, 128)
       && isValidString(data.senderName, 1, 40)
       && isValidString(data.senderAvatarKey, 1, 64)
-      && data.type in ['text', 'sticker', 'audio']
+      && data.type in ['text', 'sticker', 'audio', 'thought']
       && isValidString(data.text, 0, 1000)
       && isValidString(data.stickerTag, 0, 24)
       && isValidString(data.stickerFrameClass, 0, 48)
@@ -160,6 +179,8 @@ service cloud.firestore {
       && data.audioDurationSec is int
       && data.audioDurationSec >= 0
       && data.audioDurationSec <= 300
+      && (!('audioDataUrl' in data) || isValidString(data.audioDataUrl, 0, 60000))
+      && (!('mentions' in data) || (data.mentions is list && data.mentions.size() <= 10))
       && data.readByOwner is bool
       && data.createdAt is timestamp;
     }
@@ -171,14 +192,18 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'ownerId', 'authorName', 'authorAvatarKey', 'kind', 'text',
-        'mediaKey', 'accentClass', 'likesCount', 'createdAt', 'updatedAt'
+        'mediaKey', 'videoDataUrl', 'posterDataUrl', 'videoMeta',
+        'accentClass', 'likesCount', 'createdAt', 'updatedAt'
       ])
       && isValidString(data.ownerId, 1, 128)
       && isValidString(data.authorName, 1, 40)
       && isValidString(data.authorAvatarKey, 1, 64)
-      && data.kind in ['note', 'photo', 'mood', 'track']
+      && data.kind in ['note', 'photo', 'mood', 'track', 'video']
       && isValidString(data.text, 1, 280)
       && isValidString(data.mediaKey, 0, 64)
+      && (!('videoDataUrl' in data) || isValidString(data.videoDataUrl, 0, 550000))
+      && (!('posterDataUrl' in data) || isValidString(data.posterDataUrl, 0, 35000))
+      && (!('videoMeta' in data) || isValidString(data.videoMeta, 0, 80))
       && isValidString(data.accentClass, 1, 48)
       && data.likesCount is int
       && data.likesCount >= 0
@@ -211,10 +236,10 @@ service cloud.firestore {
 
     // --- Collection Rules ---
 
-    // Public Pop Street identity (no PII)
+    // Public Pop Street identity (no PII; email/phone isolated in private/settings)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId);
-      allow list: if isSignedIn() && resource.data.uid is string;
+      allow list: if isSignedIn() && request.query.limit <= 50;
       allow create: if isEmailVerified()
         && isOwner(userId)
         && isValidId(userId)
@@ -229,7 +254,9 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'displayName', 'handle', 'bio', 'avatarKey', 'bannerColor', 'moodTag', 'updatedAt'
+          'displayName', 'handle', 'bio', 'avatarKey', 'photoDataUrl',
+          'bannerColor', 'moodTag', 'thoughtText', 'thoughtMusicTitle',
+          'thoughtMusicPreset', 'updatedAt'
         ]);
       allow delete: if false;
 
@@ -252,7 +279,8 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             'email', 'phone', 'theme', 'sounds', 'dumpNotifs',
-            'readReceipts', 'showLoaderOnStart', 'updatedAt'
+            'readReceipts', 'showLoaderOnStart', 'focusMode',
+            'keepScreenAwake', 'pushNotificationsEnabled', 'updatedAt'
           ]);
         allow delete: if isEmailVerified() && isOwner(userId) && docId == 'settings';
       }
@@ -279,7 +307,9 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'phone', 'avatarKey', 'online', 'favorite', 'note', 'updatedAt'
+          'name', 'phone', 'avatarKey', 'photoDataUrl', 'online',
+          'favorite', 'note', 'thoughtText', 'thoughtMusicTitle',
+          'thoughtMusicPreset', 'updatedAt'
         ]);
       allow delete: if isEmailVerified()
         && isValidId(contactId)
@@ -308,7 +338,8 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'statusText', 'category', 'avatarKey', 'memberIds', 'memberNames',
-          'pinned', 'unreadCount', 'lastMessageText', 'lastMessageSender', 'updatedAt'
+          'watcherNames', 'pinned', 'unreadCount', 'lastMessageText',
+          'lastMessageSender', 'updatedAt'
         ]);
       allow delete: if isEmailVerified()
         && isValidId(salonId)
@@ -354,8 +385,8 @@ service cloud.firestore {
 
     // Community Dump & Statuts wall
     match /dumps/{dumpId} {
-      allow get: if isSignedIn() && isValidId(dumpId) && resource.data.ownerId is string;
-      allow list: if isSignedIn() && resource.data.ownerId is string;
+      allow get: if isSignedIn() && isValidId(dumpId);
+      allow list: if isSignedIn() && request.query.limit <= 50;
       allow create: if isEmailVerified()
         && isValidId(dumpId)
         && isValidDump(request.resource.data)
@@ -374,7 +405,7 @@ service cloud.firestore {
             resource.data.ownerId == request.auth.uid
             && request.resource.data.likesCount == resource.data.likesCount
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'kind', 'text', 'mediaKey', 'accentClass', 'updatedAt'
+              'kind', 'text', 'mediaKey', 'videoDataUrl', 'posterDataUrl', 'videoMeta', 'accentClass', 'updatedAt'
             ])
           )
           ||

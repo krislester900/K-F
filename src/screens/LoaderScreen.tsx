@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChrisCoLogoMark } from "../components/ChrisCoBrand";
 import { ARTWORK_CATALOG } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 
@@ -101,9 +102,10 @@ export function LoaderScreen() {
         </div>
       </main>
 
-      <footer className="relative z-10 flex items-center justify-between gap-3">
-        <span className="px-3 py-1 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline font-body text-xs">
-          Messagerie privée · Sans code PIN
+      <footer className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+        <span className="px-3 py-1 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline inline-flex items-center gap-2 font-label text-xs font-semibold">
+          <ChrisCoLogoMark size="sm" />
+          <span>Créé par kris n&apos;dri corp · Fabriqué par kris n&apos;dri</span>
         </span>
         <span className="px-3 py-1 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline font-label text-xs uppercase">
           {theme === "dark" ? "Mode nocturne" : "Mode diurne"}

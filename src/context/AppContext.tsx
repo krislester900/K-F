@@ -21,19 +21,31 @@ import {
 } from "react";
 import { auth, db, handleFirestoreError, OperationType, signInWithGoogle, signOutUser } from "../firebase";
 import {
+  createSalon,
   ensureUserDocuments,
+  purgeLegacyMockData,
   updateUserSettings
 } from "../services/firestoreService";
 import type {
   AppScreen,
   Contact,
   Dump,
+  FocusMode,
+  PersonBubbleProfile,
   Salon,
   SalonMessage,
   Sticker,
   UserPrivateSettings,
   UserProfile
 } from "../types/models";
+import {
+  dispatchWebNotification,
+  getNotificationPermission,
+  requestNotificationPermission,
+  setScreenFocusWakeLock,
+  type NotificationPermissionState
+} from "../utils/device";
+import { subscribeMusicPlayer, toggleThoughtMusic, type ThoughtMusicPreset } from "../utils/musicPlayer";
 import { playPopSound } from "../utils/sound";
 
 interface AppContextValue {
@@ -44,10 +56,22 @@ interface AppContextValue {
   theme: "light" | "dark";
   toggleTheme: () => Promise<void>;
   setThemeMode: (mode: "light" | "dark") => Promise<void>;
+  focusMode: FocusMode;
+  setFocusMode: (mode: FocusMode) => Promise<void>;
+  wakeLockActive: boolean;
+  notificationPerm: NotificationPermissionState;
+  enableNotifications: () => Promise<NotificationPermissionState>;
+  sendAppNotification: (title: string, body: string, isImportant?: boolean) => void;
   screen: AppScreen;
   setScreen: (screen: AppScreen) => void;
   activeSalonId: string | null;
   setActiveSalonId: (id: string | null) => void;
+  pendingCall: { mode: "audio" | "video"; label?: string } | null;
+  requestCall: (
+    mode: "audio" | "video",
+    opts?: { salonId?: string; contactName?: string; avatarKey?: string; subtitle?: string }
+  ) => Promise<void>;
+  consumePendingCall: () => void;
   contacts: Contact[];
   salons: Salon[];
   messages: SalonMessage[];
@@ -56,6 +80,11 @@ interface AppContextValue {
   setLikedDumpIds: React.Dispatch<React.SetStateAction<Set<string>>>;
   stickers: Sticker[];
   communityUsers: UserProfile[];
+  peopleBubbles: PersonBubbleProfile[];
+  selectedBubblePerson: PersonBubbleProfile | null;
+  setSelectedBubblePerson: (person: PersonBubbleProfile | null) => void;
+  playingMusicId: string | null;
+  togglePersonMusic: (playKey: string, preset: ThoughtMusicPreset) => void;
   toastMessage: string | null;
   showToast: (msg: string) => void;
   triggerPopSound: (variant?: "send" | "sticker" | "like" | "tap") => void;
@@ -80,8 +109,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return "light";
   });
 
+  const [notificationPerm, setNotificationPerm] = useState<NotificationPermissionState>(() =>
+    getNotificationPermission()
+  );
+
   const [screen, setScreen] = useState<AppScreen>("chargement");
   const [activeSalonId, setActiveSalonId] = useState<string | null>(null);
+  const [pendingCall, setPendingCall] = useState<{ mode: "audio" | "video"; label?: string } | null>(null);
+  const [wakeLockActive, setWakeLockActive] = useState(false);
 
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [salons, setSalons] = useState<Salon[]>([]);
@@ -91,6 +126,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [myStickers, setMyStickers] = useState<Sticker[]>([]);
   const [publicStickers, setPublicStickers] = useState<Sticker[]>([]);
   const [communityUsers, setCommunityUsers] = useState<UserProfile[]>([]);
+  const [selectedBubblePerson, setSelectedBubblePerson] = useState<PersonBubbleProfile | null>(null);
+  const [playingMusicId, setPlayingMusicId] = useState<string | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -99,6 +136,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const initialRouteDoneRef = useRef(false);
 
   const theme = settings?.theme ?? localTheme;
+  const focusMode: FocusMode = settings?.focusMode ?? "off";
+
+  useEffect(() => {
+    const unsub = subscribeMusicPlayer((id) => setPlayingMusicId(id));
+    return unsub;
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -114,6 +157,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [theme]);
 
+  useEffect(() => {
+    let active = true;
+    void setScreenFocusWakeLock(Boolean(settings?.keepScreenAwake)).then((ok) => {
+      if (active) setWakeLockActive(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, [settings?.keepScreenAwake]);
+
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     if (toastTimerRef.current) {
@@ -126,11 +179,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const triggerPopSound = useCallback(
     (variant: "send" | "sticker" | "like" | "tap" = "tap") => {
+      if (focusMode === "deep") return;
       const enabled = settings?.sounds ?? true;
       playPopSound(enabled, variant);
     },
-    [settings?.sounds]
+    [settings?.sounds, focusMode]
   );
+
+  const sendAppNotification = useCallback(
+    (title: string, body: string, isImportant = false) => {
+      if (focusMode === "deep") return;
+      if (focusMode === "chill" && !isImportant) return;
+      if (settings?.pushNotificationsEnabled === false) return;
+      const sentOs = dispatchWebNotification(title, body, focusMode, isImportant);
+      if (!sentOs) {
+        showToast(`${title} : ${body}`);
+      }
+    },
+    [settings?.pushNotificationsEnabled, focusMode, showToast]
+  );
+
+  const enableNotifications = useCallback(async () => {
+    const res = await requestNotificationPermission();
+    setNotificationPerm(res);
+    if (user?.uid) {
+      await updateUserSettings(user.uid, { pushNotificationsEnabled: true });
+    }
+    if (res === "granted") {
+      dispatchWebNotification("kris&her", "Notifications activées sur cet appareil.", "off", true);
+    }
+    return res;
+  }, [user?.uid]);
 
   // Auth listener
   useEffect(() => {
@@ -155,6 +234,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      try {
+        const cleanKey = `kris-her-cleaned-v3-${fbUser.uid}`;
+        if (!window.localStorage.getItem(cleanKey)) {
+          await purgeLegacyMockData(fbUser.uid);
+          window.localStorage.setItem(cleanKey, "1");
+        }
+      } catch {
+        // ignore storage errors
+      }
+
       const docs = await ensureUserDocuments(fbUser);
       setProfile(docs.profile);
       setSettings(docs.settings);
@@ -168,7 +257,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => unsub();
   }, []);
 
-  // Live profile & private settings listeners
   const uid = user?.uid ?? null;
 
   useEffect(() => {
@@ -201,7 +289,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, uid]);
 
-  // Contacts, Salons, Dumps, Stickers, Community Users listeners
   useEffect(() => {
     if (!authReady || !uid) return;
 
@@ -252,8 +339,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const unsubDumps = onSnapshot(
       dumpsQuery,
       (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Dump, "id">) }));
-        setDumps(list);
+        setDumps(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Dump, "id">) })));
       },
       (err) => handleFirestoreError(err, OperationType.LIST, "dumps")
     );
@@ -303,7 +389,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, uid]);
 
-  // Check liked status once for loaded dumps
   const dumpIdsKey = useMemo(() => dumps.map((d) => d.id).join(","), [dumps]);
   useEffect(() => {
     if (!authReady || !uid || dumps.length === 0) {
@@ -333,7 +418,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, uid, dumpIdsKey]);
 
-  // Active salon messages listener
   useEffect(() => {
     if (!authReady || !uid || !activeSalonId) {
       setMessages([]);
@@ -344,8 +428,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SalonMessage, "id">) }));
-        setMessages(list);
+        setMessages(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SalonMessage, "id">) })));
       },
       (err) => handleFirestoreError(err, OperationType.LIST, msgPath)
     );
@@ -365,6 +448,72 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, [myStickers, publicStickers]);
 
+  // Unified list of people bubbles (self + active chats + contacts not yet chatted with)
+  const peopleBubbles = useMemo<PersonBubbleProfile[]>(() => {
+    const list: PersonBubbleProfile[] = [];
+    if (profile) {
+      list.push({
+        id: `self-${profile.uid}`,
+        name: profile.displayName,
+        subtitle: profile.moodTag || "Dispo",
+        avatarKey: profile.avatarKey,
+        photoDataUrl: profile.photoDataUrl,
+        online: true,
+        hasChat: true,
+        thoughtText: profile.thoughtText || "",
+        thoughtMusicTitle: profile.thoughtMusicTitle || "",
+        thoughtMusicPreset: profile.thoughtMusicPreset || "none",
+        isSelf: true
+      });
+    }
+
+    const findSalonByPerson = (name: string) =>
+      salons.find(
+        (s) =>
+          s.name.toLowerCase() === name.toLowerCase() ||
+          s.memberNames.some((m) => m.toLowerCase() === name.toLowerCase())
+      );
+
+    for (const c of contacts) {
+      const matchedSalon = findSalonByPerson(c.name);
+      list.push({
+        id: `contact-${c.id}`,
+        name: c.name,
+        subtitle: c.note || (c.online ? "En ligne" : "Hors ligne"),
+        avatarKey: c.avatarKey,
+        photoDataUrl: c.photoDataUrl,
+        online: c.online,
+        hasChat: Boolean(matchedSalon),
+        thoughtText: c.thoughtText || "",
+        thoughtMusicTitle: c.thoughtMusicTitle || "",
+        thoughtMusicPreset: c.thoughtMusicPreset || "none",
+        contactId: c.id,
+        salonId: matchedSalon?.id
+      });
+    }
+
+    for (const u of communityUsers) {
+      if (u.uid === uid) continue;
+      if (list.some((p) => p.name.toLowerCase() === u.displayName.toLowerCase())) continue;
+      const matchedSalon = findSalonByPerson(u.displayName);
+      list.push({
+        id: `user-${u.uid}`,
+        name: u.displayName,
+        subtitle: u.moodTag || "Membre",
+        avatarKey: u.avatarKey,
+        photoDataUrl: u.photoDataUrl,
+        online: true,
+        hasChat: Boolean(matchedSalon),
+        thoughtText: u.thoughtText || "",
+        thoughtMusicTitle: u.thoughtMusicTitle || "",
+        thoughtMusicPreset: u.thoughtMusicPreset || "none",
+        salonId: matchedSalon?.id
+      });
+    }
+
+    return list;
+  }, [profile, contacts, communityUsers, salons, uid]);
+
   const setThemeMode = useCallback(
     async (mode: "light" | "dark") => {
       setLocalTheme(mode);
@@ -380,6 +529,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const next = theme === "dark" ? "light" : "dark";
     await setThemeMode(next);
   }, [theme, setThemeMode]);
+
+  const setFocusMode = useCallback(
+    async (mode: FocusMode) => {
+      if (!uid) return;
+      await updateUserSettings(uid, {
+        focusMode: mode,
+        keepScreenAwake: mode === "deep"
+      });
+      if (mode === "deep") {
+        showToast("Focus total activé — alertes coupées.");
+      } else if (mode === "chill") {
+        showToast("Focus léger — mentions prioritaires uniquement.");
+      } else {
+        showToast("Mode Focus désactivé.");
+      }
+    },
+    [uid, showToast]
+  );
+
+  const togglePersonMusic = useCallback(
+    (playKey: string, preset: ThoughtMusicPreset) => {
+      toggleThoughtMusic(playKey, preset);
+    },
+    []
+  );
 
   const loginWithGoogle = useCallback(async () => {
     setAuthError(null);
@@ -398,7 +572,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     await signOutUser();
     setScreen("connexion");
-    showToast("Session fermée proprement.");
+    showToast("Session fermée.");
   }, [showToast]);
 
   const replayLoader = useCallback(() => {
@@ -411,6 +585,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setScreen(next);
   }, []);
 
+  const requestCall = useCallback(
+    async (
+      mode: "audio" | "video",
+      opts?: { salonId?: string; contactName?: string; avatarKey?: string; subtitle?: string }
+    ) => {
+      if (opts?.salonId) {
+        setActiveSalonId(opts.salonId);
+      } else if (opts?.contactName && uid) {
+        const contactName = opts.contactName;
+        const existing = salons.find(
+          (s) => s.category === "direct" && s.name.toLowerCase() === contactName.toLowerCase()
+        );
+        if (existing) {
+          setActiveSalonId(existing.id);
+        } else {
+          const newId = await createSalon(uid, {
+            name: contactName,
+            statusText: opts.subtitle || "En ligne",
+            category: "direct",
+            avatarKey: opts.avatarKey || "kris-mascot",
+            memberNames: [contactName]
+          });
+          setActiveSalonId(newId);
+        }
+      }
+      setPendingCall({ mode, label: opts?.contactName });
+      initialRouteDoneRef.current = true;
+      setScreen("salon");
+    },
+    [uid, salons]
+  );
+
+  const consumePendingCall = useCallback(() => {
+    setPendingCall(null);
+  }, []);
+
   const value: AppContextValue = {
     authReady,
     user,
@@ -419,10 +629,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     theme,
     toggleTheme,
     setThemeMode,
+    focusMode,
+    setFocusMode,
+    wakeLockActive,
+    notificationPerm,
+    enableNotifications,
+    sendAppNotification,
     screen,
     setScreen: handleSetScreen,
     activeSalonId,
     setActiveSalonId,
+    pendingCall,
+    requestCall,
+    consumePendingCall,
     contacts,
     salons,
     messages,
@@ -431,6 +650,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLikedDumpIds,
     stickers,
     communityUsers,
+    peopleBubbles,
+    selectedBubblePerson,
+    setSelectedBubblePerson,
+    playingMusicId,
+    togglePersonMusic,
     toastMessage,
     showToast,
     triggerPopSound,

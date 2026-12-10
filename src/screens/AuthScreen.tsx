@@ -1,4 +1,5 @@
 import { LogIn, Moon, Sun } from "lucide-react";
+import { ChrisCoLogoMark } from "../components/ChrisCoBrand";
 import { useApp } from "../context/AppContext";
 
 export function AuthScreen() {
@@ -20,16 +21,16 @@ export function AuthScreen() {
         {/* 2x2 Character Art Grid */}
         <div className="grid grid-cols-2 gap-4 my-auto py-6 max-w-lg mx-auto w-full">
           <div className="rounded-lg overflow-hidden border-2 border-light-on-background bg-light-surface-container-lowest pop-shadow-sm">
-            <img src="/artwork/victor.jpg" alt="Victor" className="w-full h-48 object-cover" />
+            <img src="/artwork/victor.jpg" alt="Illustration Pop Visor" className="w-full h-48 object-cover" />
           </div>
           <div className="rounded-lg overflow-hidden border-2 border-light-on-background bg-light-surface-container-lowest pop-shadow-sm">
-            <img src="/artwork/mochi.jpg" alt="Léo & Mochi" className="w-full h-48 object-cover" />
+            <img src="/artwork/mochi.jpg" alt="Illustration Style Duo" className="w-full h-48 object-cover" />
           </div>
           <div className="rounded-lg overflow-hidden border-2 border-light-on-background bg-light-surface-container-lowest pop-shadow-sm">
-            <img src="/artwork/maya.jpg" alt="Maya" className="w-full h-48 object-cover" />
+            <img src="/artwork/maya.jpg" alt="Illustration Style Rose" className="w-full h-48 object-cover" />
           </div>
           <div className="rounded-lg overflow-hidden border-2 border-light-on-background bg-light-surface-container-lowest pop-shadow-sm">
-            <img src="/artwork/nino.jpg" alt="Nino" className="w-full h-48 object-cover" />
+            <img src="/artwork/nino.jpg" alt="Illustration Style Sound" className="w-full h-48 object-cover" />
           </div>
         </div>
 
@@ -98,8 +99,13 @@ export function AuthScreen() {
           </div>
         </div>
 
-        <footer className="flex items-center justify-between text-light-on-surface-variant dark:text-dark-on-surface-variant">
-          <span className="font-body text-xs">Accès direct · Sans code PIN</span>
+        <footer className="flex flex-wrap items-center justify-between gap-2 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+          <div className="inline-flex items-center gap-2">
+            <ChrisCoLogoMark size="sm" />
+            <span className="font-label text-xs font-semibold">
+              Créé par kris n&apos;dri corp · Fabriqué par kris n&apos;dri
+            </span>
+          </div>
           <span className="font-label text-xs uppercase">
             {theme === "dark" ? "Mode nocturne" : "Mode diurne"}
           </span>
