@@ -20,6 +20,7 @@ import { useApp } from "../context/AppContext";
 import type { AppScreen } from "../types/models";
 import { buildYoutubeEmbedUrl, getYoutubeThumbnailUrl } from "../utils/youtube";
 import { ChrisCoFooter } from "./ChrisCoBrand";
+import { StoryViewerModal } from "./StoryViewerModal";
 import { ThoughtBubbleModal } from "./ThoughtBubbleModal";
 
 const NAV_ITEMS: { id: AppScreen; label: string; shortLabel: string; icon: typeof MessageSquare }[] = [
@@ -235,6 +236,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Thought Bubble Profile Modal */}
       <ThoughtBubbleModal />
+
+      {/* Full-Screen Timed Story Viewer */}
+      <StoryViewerModal />
+
+      {/* Full-Screen Timed Story Viewer */}
+      <StoryViewerModal />
 
       {/* Docked YouTube Thought Music Mini-Player */}
       {activeYoutubeTrack && (

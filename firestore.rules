@@ -200,6 +200,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'ownerId', 'authorName', 'authorAvatarKey', 'kind', 'text',
         'mediaKey', 'videoDataUrl', 'posterDataUrl', 'videoMeta',
+        'communityId', 'communityName',
         'accentClass', 'likesCount', 'createdAt', 'updatedAt'
       ])
       && isValidString(data.ownerId, 1, 128)
@@ -211,10 +212,35 @@ service cloud.firestore {
       && (!('videoDataUrl' in data) || isValidString(data.videoDataUrl, 0, 550000))
       && (!('posterDataUrl' in data) || isValidString(data.posterDataUrl, 0, 35000))
       && (!('videoMeta' in data) || isValidString(data.videoMeta, 0, 80))
+      && (!('communityId' in data) || isValidString(data.communityId, 0, 128))
+      && (!('communityName' in data) || isValidString(data.communityName, 0, 50))
       && isValidString(data.accentClass, 1, 48)
       && data.likesCount is int
       && data.likesCount >= 0
       && data.likesCount <= 100000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunity(data) {
+      return data.keys().hasAll([
+        'ownerId', 'creatorName', 'name', 'description', 'topic',
+        'avatarKey', 'accentClass', 'membersCount', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'ownerId', 'creatorName', 'name', 'description', 'topic',
+        'avatarKey', 'accentClass', 'membersCount', 'createdAt', 'updatedAt'
+      ])
+      && isValidString(data.ownerId, 1, 128)
+      && isValidString(data.creatorName, 1, 40)
+      && isValidString(data.name, 1, 50)
+      && isValidString(data.description, 0, 180)
+      && isValidString(data.topic, 1, 32)
+      && isValidString(data.avatarKey, 1, 64)
+      && isValidString(data.accentClass, 1, 48)
+      && data.membersCount is int
+      && data.membersCount >= 0
+      && data.membersCount <= 100000
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -390,7 +416,7 @@ service cloud.firestore {
       }
     }
 
-    // Community Dump & Statuts wall
+    // Community Dump & Stories wall
     match /dumps/{dumpId} {
       allow get: if isSignedIn() && isValidId(dumpId);
       allow list: if isSignedIn() && request.query.limit <= 50;
@@ -399,6 +425,14 @@ service cloud.firestore {
         && isValidDump(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.likesCount == 0
+        && (
+          !('communityId' in request.resource.data)
+          || request.resource.data.communityId == ''
+          || (
+            isValidId(request.resource.data.communityId)
+            && exists(/databases/$(database)/documents/communities/$(request.resource.data.communityId))
+          )
+        )
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
       allow update: if isEmailVerified()
@@ -451,6 +485,72 @@ service cloud.firestore {
         allow delete: if isEmailVerified()
           && isValidId(dumpId)
           && isOwner(likeUserId);
+      }
+    }
+
+    // Communities (Dums)
+    match /communities/{communityId} {
+      allow get: if isSignedIn() && isValidId(communityId);
+      allow list: if isSignedIn() && request.query.limit <= 50;
+      allow create: if isEmailVerified()
+        && isValidId(communityId)
+        && isValidCommunity(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.membersCount == 1
+        && existsAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(request.auth.uid))
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isEmailVerified()
+        && isValidId(communityId)
+        && isValidCommunity(request.resource.data)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time
+        && (
+          (
+            resource.data.ownerId == request.auth.uid
+            && request.resource.data.membersCount == resource.data.membersCount
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'name', 'description', 'topic', 'avatarKey', 'accentClass', 'updatedAt'
+            ])
+          )
+          ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['membersCount', 'updatedAt'])
+            && (
+              (
+                request.resource.data.membersCount == resource.data.membersCount + 1
+                && !exists(/databases/$(database)/documents/communities/$(communityId)/members/$(request.auth.uid))
+                && existsAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(request.auth.uid))
+              )
+              ||
+              (
+                request.resource.data.membersCount == resource.data.membersCount - 1
+                && exists(/databases/$(database)/documents/communities/$(communityId)/members/$(request.auth.uid))
+                && !existsAfter(/databases/$(database)/documents/communities/$(communityId)/members/$(request.auth.uid))
+              )
+            )
+          )
+        );
+      allow delete: if isEmailVerified()
+        && isValidId(communityId)
+        && resource.data.ownerId == request.auth.uid;
+
+      match /members/{memberUserId} {
+        allow get: if isSignedIn() && isValidId(communityId) && isValidId(memberUserId);
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isEmailVerified()
+          && isValidId(communityId)
+          && isOwner(memberUserId)
+          && request.resource.data.keys().hasAll(['ownerId', 'memberName', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['ownerId', 'memberName', 'createdAt'])
+          && request.resource.data.ownerId == request.auth.uid
+          && isValidString(request.resource.data.memberName, 1, 40)
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if isEmailVerified()
+          && isValidId(communityId)
+          && isOwner(memberUserId);
       }
     }
 

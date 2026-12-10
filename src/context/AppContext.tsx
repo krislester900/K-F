@@ -28,6 +28,7 @@ import {
 } from "../services/firestoreService";
 import type {
   AppScreen,
+  Community,
   Contact,
   Dump,
   FocusMode,
@@ -90,6 +91,12 @@ interface AppContextValue {
   salons: Salon[];
   messages: SalonMessage[];
   dumps: Dump[];
+  communities: Community[];
+  joinedCommunityIds: Set<string>;
+  setJoinedCommunityIds: React.Dispatch<React.SetStateAction<Set<string>>>;
+  storyViewerTarget: { ownerId: string; startDumpId?: string } | null;
+  openStoryViewer: (ownerId: string, startDumpId?: string) => void;
+  closeStoryViewer: () => void;
   likedDumpIds: Set<string>;
   setLikedDumpIds: React.Dispatch<React.SetStateAction<Set<string>>>;
   stickers: Sticker[];
@@ -143,6 +150,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [salons, setSalons] = useState<Salon[]>([]);
   const [messages, setMessages] = useState<SalonMessage[]>([]);
   const [dumps, setDumps] = useState<Dump[]>([]);
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [joinedCommunityIds, setJoinedCommunityIds] = useState<Set<string>>(new Set());
+  const [storyViewerTarget, setStoryViewerTarget] = useState<{
+    ownerId: string;
+    startDumpId?: string;
+  } | null>(null);
   const [likedDumpIds, setLikedDumpIds] = useState<Set<string>>(new Set());
   const [myStickers, setMyStickers] = useState<Sticker[]>([]);
   const [publicStickers, setPublicStickers] = useState<Sticker[]>([]);
@@ -248,6 +261,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSalons([]);
         setMessages([]);
         setDumps([]);
+        setCommunities([]);
+        setJoinedCommunityIds(new Set());
+        setStoryViewerTarget(null);
         setMyStickers([]);
         setPublicStickers([]);
         setCommunityUsers([]);
@@ -368,6 +384,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       (err) => handleFirestoreError(err, OperationType.LIST, "dumps")
     );
 
+    const communitiesQuery = query(
+      collection(db, "communities"),
+      orderBy("createdAt", "desc"),
+      limit(50)
+    );
+    const unsubCommunities = onSnapshot(
+      communitiesQuery,
+      (snap) => {
+        setCommunities(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Community, "id">) })));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, "communities")
+    );
+
     const myStickersQuery = query(
       collection(db, "stickers"),
       where("ownerId", "==", uid),
@@ -407,11 +436,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
       unsubContacts();
       unsubSalons();
       unsubDumps();
+      unsubCommunities();
       unsubMyStickers();
       unsubPublicStickers();
       unsubUsers();
     };
   }, [authReady, uid]);
+
+  const communityIdsKey = useMemo(() => communities.map((c) => c.id).join(","), [communities]);
+  useEffect(() => {
+    if (!authReady || !uid || communities.length === 0) {
+      setJoinedCommunityIds(new Set());
+      return;
+    }
+    let cancelled = false;
+    const checkMemberships = async () => {
+      const next = new Set<string>();
+      await Promise.all(
+        communities.slice(0, 30).map(async (c) => {
+          try {
+            const snap = await getDoc(doc(db, "communities", c.id, "members", uid));
+            if (snap.exists()) next.add(c.id);
+          } catch (error) {
+            handleFirestoreError(error, OperationType.GET, `communities/${c.id}/members/${uid}`);
+          }
+        })
+      );
+      if (!cancelled) {
+        setJoinedCommunityIds(next);
+      }
+    };
+    void checkMemberships();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, uid, communityIdsKey]);
 
   const dumpIdsKey = useMemo(() => dumps.map((d) => d.id).join(","), [dumps]);
   useEffect(() => {
@@ -488,7 +547,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         thoughtMusicTitle: profile.thoughtMusicTitle || "",
         thoughtMusicPreset: profile.thoughtMusicPreset || "none",
         thoughtMusicUrl: profile.thoughtMusicUrl || "",
-        isSelf: true
+        isSelf: true,
+        userUid: profile.uid
       });
     }
 
@@ -501,6 +561,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     for (const c of contacts) {
       const matchedSalon = findSalonByPerson(c.name);
+      const matchedUser = communityUsers.find(
+        (u) => u.displayName.toLowerCase() === c.name.toLowerCase()
+      );
       list.push({
         id: `contact-${c.id}`,
         name: c.name,
@@ -513,6 +576,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         thoughtMusicTitle: c.thoughtMusicTitle || "",
         thoughtMusicPreset: c.thoughtMusicPreset || "none",
         thoughtMusicUrl: c.thoughtMusicUrl || "",
+        userUid: matchedUser?.uid,
         contactId: c.id,
         salonId: matchedSalon?.id
       });
@@ -534,6 +598,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         thoughtMusicTitle: u.thoughtMusicTitle || "",
         thoughtMusicPreset: u.thoughtMusicPreset || "none",
         thoughtMusicUrl: u.thoughtMusicUrl || "",
+        userUid: u.uid,
         salonId: matchedSalon?.id
       });
     }
@@ -679,6 +744,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [uid, salons]
   );
 
+  const openStoryViewer = useCallback((ownerId: string, startDumpId?: string) => {
+    setStoryViewerTarget({ ownerId, startDumpId });
+  }, []);
+
+  const closeStoryViewer = useCallback(() => {
+    setStoryViewerTarget(null);
+  }, []);
+
   const consumePendingCall = useCallback(() => {
     setPendingCall(null);
   }, []);
@@ -708,6 +781,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     salons,
     messages,
     dumps,
+    communities,
+    joinedCommunityIds,
+    setJoinedCommunityIds,
+    storyViewerTarget,
+    openStoryViewer,
+    closeStoryViewer,
     likedDumpIds,
     setLikedDumpIds,
     stickers,

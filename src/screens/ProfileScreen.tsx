@@ -38,6 +38,8 @@ export function ProfileScreen() {
     stickers,
     playingMusicId,
     togglePersonMusic,
+    openStoryViewer,
+    setScreen,
     showToast,
     triggerPopSound
   } = useApp();
@@ -83,11 +85,37 @@ export function ProfileScreen() {
     }
   }, [settings]);
 
+  const myStories = dumps.filter((d) => d.ownerId === user?.uid && !d.communityId);
+  const myStories = dumps.filter((d) => d.ownerId === user?.uid && !d.communityId);
   const myDumpsCount = dumps.filter((d) => d.ownerId === user?.uid).length;
   const myStickersCount = stickers.filter((s) => s.ownerId === user?.uid).length;
   const previewSrc = resolveAvatarSrc(avatarKey, photoDataUrl);
   const playKey = "profile-preview";
   const isPlaying = playingMusicId === playKey;
+
+  const handleAvatarStoryClick = () => {
+    if (!user) return;
+    if (myStories.length > 0) {
+      triggerPopSound("tap");
+      openStoryViewer(user.uid);
+    } else {
+      triggerPopSound("tap");
+      showToast("Publie d'abord une story dans Dump & Statuts.");
+      setScreen("dump");
+    }
+  };
+
+  const handleAvatarStoryClick = () => {
+    if (!user) return;
+    if (myStories.length > 0) {
+      triggerPopSound("tap");
+      openStoryViewer(user.uid);
+    } else {
+      triggerPopSound("tap");
+      showToast("Publie d'abord une story dans Dump & Statuts.");
+      setScreen("dump");
+    }
+  };
 
   const handlePhotoUpload = async (file: File | undefined) => {
     if (!file) return;
@@ -188,14 +216,27 @@ export function ProfileScreen() {
             )}
           </div>
 
-          <div className="px-5 pb-5 -mt-10 flex flex-col items-center text-center gap-3.5">
+          <div className="px-5 pb-5 -mt-12 flex flex-col items-center text-center gap-3">
             <div className="relative">
-              <div className="w-20 h-20 rounded-xl border-2 border-light-on-background bg-light-surface-container-lowest overflow-hidden pop-shadow-sm">
-                <img src={previewSrc} alt={displayName || "Profil"} className="w-full h-full object-cover" />
-              </div>
+              <button
+                type="button"
+                onClick={handleAvatarStoryClick}
+                aria-label={myStories.length > 0 ? "Regarder ma story en plein écran" : "Ajouter une story"}
+                title={myStories.length > 0 ? "Cliquer pour regarder ta story" : "Publier une story"}
+                className={`rounded-full cursor-pointer transition-transform hover:scale-105 ${
+                  myStories.length > 0
+                    ? "p-[3.5px] bg-gradient-to-tr from-pop-yellow via-pop-pink to-light-primary pop-shadow-sm"
+                    : "p-[3px] bg-light-on-background dark:bg-dark-outline"
+                }`}
+              >
+                <div className="w-22 h-22 rounded-full border-2 border-light-surface-container-lowest dark:border-dark-surface-container-low bg-light-surface-container-lowest overflow-hidden">
+                  <img src={previewSrc} alt={displayName || "Profil"} className="w-full h-full object-cover" />
+                </div>
+              </button>
               <label
                 title="Changer ma photo"
-                className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background flex items-center justify-center cursor-pointer hover:scale-105 transition-transform"
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-0 right-0 w-8 h-8 rounded-full bg-pop-yellow text-light-on-background border-2 border-light-on-background flex items-center justify-center cursor-pointer hover:scale-105 transition-transform"
               >
                 <Camera className="w-4 h-4" />
                 <input
@@ -206,6 +247,17 @@ export function ProfileScreen() {
                 />
               </label>
             </div>
+
+            {myStories.length > 0 && (
+              <button
+                type="button"
+                onClick={handleAvatarStoryClick}
+                className="px-3 py-1 rounded-sm bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-[10px] uppercase font-bold inline-flex items-center gap-1.5 cursor-pointer hover:-translate-y-0.5 transition-transform"
+              >
+                <Play className="w-3 h-3" fill="currentColor" />
+                <span>Voir ma story ({myStories.length})</span>
+              </button>
+            )}
 
             <div className="flex flex-col gap-0.5 max-w-full">
               <h2 className="font-headline text-xl font-bold truncate">{displayName || "Mon pseudo"}</h2>

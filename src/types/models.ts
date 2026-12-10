@@ -119,8 +119,24 @@ export interface Dump {
   videoDataUrl?: string;
   posterDataUrl?: string;
   videoMeta?: string;
+  communityId?: string;
+  communityName?: string;
   accentClass: string;
   likesCount: number;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface Community {
+  id: string;
+  ownerId: string;
+  creatorName: string;
+  name: string;
+  description: string;
+  topic: string;
+  avatarKey: string;
+  accentClass: string;
+  membersCount: number;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -151,6 +167,7 @@ export interface PersonBubbleProfile {
   thoughtMusicPreset: ThoughtMusicPreset;
   thoughtMusicUrl?: string;
   isSelf?: boolean;
+  userUid?: string;
   contactId?: string;
   salonId?: string;
 }
@@ -171,5 +188,8 @@ export const FIELD_LIMITS = {
   salonStatusMax: 80,
   messageTextMax: 1000,
   dumpTextMax: 280,
+  communityNameMax: 50,
+  communityDescMax: 180,
+  communityTopicMax: 32,
   stickerTagMax: 24
 } as const;

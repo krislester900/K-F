@@ -21,6 +21,8 @@ export function ThoughtBubbleModal() {
     user,
     profile,
     salons,
+    dumps,
+    openStoryViewer,
     selectedBubblePerson,
     setSelectedBubblePerson,
     playingMusicId,
@@ -60,6 +62,28 @@ export function ThoughtBubbleModal() {
     selectedBubblePerson.thoughtMusicPreset === "youtube" && selectedBubblePerson.thoughtMusicUrl
       ? extractYoutubeVideoId(selectedBubblePerson.thoughtMusicUrl)
       : null;
+
+  const matchedStoryOwnerId = (() => {
+    const personal = dumps.filter((d) => !d.communityId);
+    if (selectedBubblePerson.userUid && personal.some((d) => d.ownerId === selectedBubblePerson.userUid)) {
+      return selectedBubblePerson.userUid;
+    }
+    const byName = personal.find(
+      (d) => d.authorName.toLowerCase() === selectedBubblePerson.name.toLowerCase()
+    );
+    return byName?.ownerId || null;
+  })();
+
+  const matchedStoryOwnerId = (() => {
+    const personal = dumps.filter((d) => !d.communityId);
+    if (selectedBubblePerson.userUid && personal.some((d) => d.ownerId === selectedBubblePerson.userUid)) {
+      return selectedBubblePerson.userUid;
+    }
+    const byName = personal.find(
+      (d) => d.authorName.toLowerCase() === selectedBubblePerson.name.toLowerCase()
+    );
+    return byName?.ownerId || null;
+  })();
 
   const handleSave = async () => {
     if (!user || saving) return;
@@ -180,11 +204,29 @@ export function ThoughtBubbleModal() {
         {/* Header: Profile & Close */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <img
-              src={resolveAvatarSrc(selectedBubblePerson.avatarKey, selectedBubblePerson.photoDataUrl)}
-              alt={selectedBubblePerson.name}
-              className="w-14 h-14 rounded-lg object-cover border-2 border-light-on-background shrink-0"
-            />
+            {matchedStoryOwnerId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedBubblePerson(null);
+                  openStoryViewer(matchedStoryOwnerId);
+                }}
+                title="Voir sa story"
+                className="p-[2.5px] rounded-full bg-gradient-to-tr from-pop-yellow via-pop-pink to-light-primary shrink-0 cursor-pointer hover:scale-105 transition-transform"
+              >
+                <img
+                  src={resolveAvatarSrc(selectedBubblePerson.avatarKey, selectedBubblePerson.photoDataUrl)}
+                  alt={selectedBubblePerson.name}
+                  className="w-14 h-14 rounded-full object-cover border-2 border-light-surface-container-lowest dark:border-dark-surface-container-low"
+                />
+              </button>
+            ) : (
+              <img
+                src={resolveAvatarSrc(selectedBubblePerson.avatarKey, selectedBubblePerson.photoDataUrl)}
+                alt={selectedBubblePerson.name}
+                className="w-14 h-14 rounded-full object-cover border-2 border-light-on-background shrink-0"
+              />
+            )}
             <div className="min-w-0">
               <h2 className="font-headline text-xl font-bold truncate">
                 {selectedBubblePerson.name}
@@ -431,6 +473,34 @@ export function ThoughtBubbleModal() {
                   <span>Vidéo</span>
                 </button>
               </>
+            )}
+
+            {matchedStoryOwnerId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedBubblePerson(null);
+                  openStoryViewer(matchedStoryOwnerId);
+                }}
+                className="min-h-[44px] py-2.5 px-3 rounded-md bg-light-secondary-container text-light-on-secondary-container border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Play className="w-4 h-4" fill="currentColor" />
+                <span>Story</span>
+              </button>
+            )}
+
+            {matchedStoryOwnerId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedBubblePerson(null);
+                  openStoryViewer(matchedStoryOwnerId);
+                }}
+                className="min-h-[44px] py-2.5 px-3 rounded-md bg-light-secondary-container text-light-on-secondary-container border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Play className="w-4 h-4" fill="currentColor" />
+                <span>Story</span>
+              </button>
             )}
 
             {!selectedBubblePerson.isSelf && profile && (

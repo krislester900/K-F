@@ -207,6 +207,8 @@
         "videoDataUrl": { "type": "string", "minLength": 0, "maxLength": 550000 },
         "posterDataUrl": { "type": "string", "minLength": 0, "maxLength": 35000 },
         "videoMeta": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "communityId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "communityName": { "type": "string", "minLength": 0, "maxLength": 50 },
         "accentClass": { "type": "string", "minLength": 1, "maxLength": 48 },
         "likesCount": { "type": "integer", "minimum": 0, "maximum": 100000 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -234,6 +236,46 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "createdAt"]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Communauté (Dum) thématique distincte des groupes de discussion.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "creatorName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 50 },
+        "description": { "type": "string", "minLength": 0, "maxLength": 180 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "avatarKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "accentClass": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "membersCount": { "type": "integer", "minimum": 0, "maximum": 100000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "creatorName",
+        "name",
+        "description",
+        "topic",
+        "avatarKey",
+        "accentClass",
+        "membersCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityMember": {
+      "title": "CommunityMember",
+      "description": "Adhésion d'un utilisateur à une communauté.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "memberName", "createdAt"]
     },
     "Sticker": {
       "title": "Sticker",
@@ -289,11 +331,19 @@
     },
     "/dumps/{dumpId}": {
       "schema": { "$ref": "#/entities/Dump" },
-      "description": "Publications du mur Dump & Statuts."
+      "description": "Publications du mur Stories et Dums communautaires."
     },
     "/dumps/{dumpId}/likes/{likeUserId}": {
       "schema": { "$ref": "#/entities/DumpLike" },
       "description": "Réactions éclair par utilisateur sur un dump."
+    },
+    "/communities/{communityId}": {
+      "schema": { "$ref": "#/entities/Community" },
+      "description": "Communautés (Dums) créées par les utilisateurs."
+    },
+    "/communities/{communityId}/members/{memberUserId}": {
+      "schema": { "$ref": "#/entities/CommunityMember" },
+      "description": "Membres inscrits dans une communauté."
     },
     "/stickers/{stickerId}": {
       "schema": { "$ref": "#/entities/Sticker" },

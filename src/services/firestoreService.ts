@@ -493,6 +493,8 @@ export async function createDump(
     videoDataUrl?: string;
     posterDataUrl?: string;
     videoMeta?: string;
+    communityId?: string;
+    communityName?: string;
     accentClass: string;
   }
 ): Promise<void> {
@@ -510,6 +512,8 @@ export async function createDump(
       videoDataUrl: (input.videoDataUrl || "").slice(0, 550000),
       posterDataUrl: (input.posterDataUrl || "").slice(0, 35000),
       videoMeta: clampStr(input.videoMeta || "", 80),
+      communityId: clampStr(input.communityId || "", 128),
+      communityName: clampStr(input.communityName || "", FIELD_LIMITS.communityNameMax),
       accentClass: clampStr(input.accentClass, 48) || "bg-pop-yellow",
       likesCount: 0,
       createdAt: serverTimestamp(),
@@ -517,6 +521,96 @@ export async function createDump(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, "dumps");
+  }
+}
+
+export async function createCommunity(
+  uid: string,
+  profile: UserProfile,
+  input: {
+    name: string;
+    description: string;
+    topic: string;
+    avatarKey: string;
+    accentClass: string;
+  }
+): Promise<string> {
+  const cleanName = clampStr(input.name, FIELD_LIMITS.communityNameMax);
+  if (!cleanName) {
+    throw new Error("Donne un nom à ta communauté.");
+  }
+  const cleanCreator = clampStr(profile.displayName, FIELD_LIMITS.displayNameMax) || "Membre";
+  const communityRef = doc(collection(db, "communities"));
+  const memberRef = doc(db, "communities", communityRef.id, "members", uid);
+  const batch = writeBatch(db);
+
+  batch.set(communityRef, {
+    ownerId: uid,
+    creatorName: cleanCreator,
+    name: cleanName,
+    description: clampStr(input.description, FIELD_LIMITS.communityDescMax),
+    topic: clampStr(input.topic, FIELD_LIMITS.communityTopicMax) || "Général",
+    avatarKey: clampStr(input.avatarKey, 64) || "kris-mascot",
+    accentClass: clampStr(input.accentClass, 48) || "bg-pop-yellow",
+    membersCount: 1,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+
+  batch.set(memberRef, {
+    ownerId: uid,
+    memberName: cleanCreator,
+    createdAt: serverTimestamp()
+  });
+
+  try {
+    await batch.commit();
+    return communityRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `communities/${communityRef.id}`);
+  }
+}
+
+export async function toggleCommunityMembership(
+  uid: string,
+  communityId: string,
+  memberName: string,
+  currentlyMember: boolean
+): Promise<void> {
+  const communityRef = doc(db, "communities", communityId);
+  const memberRef = doc(db, "communities", communityId, "members", uid);
+  const batch = writeBatch(db);
+
+  if (currentlyMember) {
+    batch.delete(memberRef);
+    batch.update(communityRef, {
+      membersCount: increment(-1),
+      updatedAt: serverTimestamp()
+    });
+  } else {
+    batch.set(memberRef, {
+      ownerId: uid,
+      memberName: clampStr(memberName, FIELD_LIMITS.displayNameMax) || "Membre",
+      createdAt: serverTimestamp()
+    });
+    batch.update(communityRef, {
+      membersCount: increment(1),
+      updatedAt: serverTimestamp()
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `communities/${communityId}/members/${uid}`);
+  }
+}
+
+export async function deleteCommunity(communityId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, "communities", communityId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `communities/${communityId}`);
   }
 }
 
@@ -681,11 +775,12 @@ export async function purgeLegacyMockData(uid: string): Promise<void> {
 
 export async function clearAllUserData(uid: string): Promise<void> {
   try {
-    const [cSnap, sSnap, dSnap, stSnap] = await Promise.all([
+    const [cSnap, sSnap, dSnap, stSnap, comSnap] = await Promise.all([
       getDocs(query(collection(db, "contacts"), where("ownerId", "==", uid), limit(50))),
       getDocs(query(collection(db, "salons"), where("memberIds", "array-contains", uid), limit(50))),
       getDocs(query(collection(db, "dumps"), where("ownerId", "==", uid), limit(50))),
-      getDocs(query(collection(db, "stickers"), where("ownerId", "==", uid), limit(50)))
+      getDocs(query(collection(db, "stickers"), where("ownerId", "==", uid), limit(50))),
+      getDocs(query(collection(db, "communities"), where("ownerId", "==", uid), limit(50)))
     ]);
 
     const batch = writeBatch(db);
@@ -695,6 +790,7 @@ export async function clearAllUserData(uid: string): Promise<void> {
     });
     dSnap.forEach((d) => batch.delete(d.ref));
     stSnap.forEach((d) => batch.delete(d.ref));
+    comSnap.forEach((d) => batch.delete(d.ref));
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, "clear_all_user_data");

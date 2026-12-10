@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   Camera,
+  Check,
   Film,
   Music,
   Pause,
@@ -10,15 +11,23 @@ import {
   StickyNote,
   Trash2,
   Upload,
+  Users,
   X,
   Zap
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { YoutubeSongPicker } from "../components/YoutubeSongPicker";
-import { FRAME_COLORS, resolveAvatarSrc } from "../constants/artwork";
+import { ARTWORK_CATALOG, FRAME_COLORS, resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
-import { createDump, deleteDump, toggleDumpLike } from "../services/firestoreService";
-import { FIELD_LIMITS, type DumpKind } from "../types/models";
+import {
+  createCommunity,
+  createDump,
+  deleteCommunity,
+  deleteDump,
+  toggleCommunityMembership,
+  toggleDumpLike
+} from "../services/firestoreService";
+import { FIELD_LIMITS, type Community, type Dump, type DumpKind } from "../types/models";
 import { compressImageFileToDataUrl } from "../utils/device";
 import {
   formatBytesMo,
@@ -30,8 +39,10 @@ import {
 } from "../utils/videoCompressor";
 import { extractYoutubeVideoId, getYoutubeThumbnailUrl } from "../utils/youtube";
 
-const PERSONA_STATUS_OPTIONS: {
-  id: DumpKind;
+type PersonaOptionId = DumpKind | "community";
+
+const PERSONA_OPTIONS: {
+  id: PersonaOptionId;
   menuLabel: string;
   hint: string;
   accentClass: string;
@@ -77,19 +88,40 @@ const PERSONA_STATUS_OPTIONS: {
     accentClass: "bg-pop-yellow",
     offsetClass: "ml-10 sm:ml-14",
     icon: Music
+  },
+  {
+    id: "community",
+    menuLabel: "COMMUNAUTÉ",
+    hint: "Créer une communauté (Dums) avec ton thème",
+    accentClass: "bg-pop-pink",
+    offsetClass: "ml-3 sm:ml-6",
+    icon: Users
   }
 ];
+
+interface StoryAuthorSummary {
+  ownerId: string;
+  authorName: string;
+  authorAvatarKey: string;
+  photoDataUrl?: string;
+  isSelf: boolean;
+  latestTimeLabel: string;
+  stories: Dump[];
+}
 
 export function DumpScreen() {
   const {
     user,
     profile,
     settings,
+    communityUsers,
     dumps,
+    communities,
+    joinedCommunityIds,
+    setJoinedCommunityIds,
     likedDumpIds,
     setLikedDumpIds,
-    peopleBubbles,
-    setSelectedBubblePerson,
+    openStoryViewer,
     playingMusicId,
     togglePersonMusic,
     sendAppNotification,
@@ -98,19 +130,31 @@ export function DumpScreen() {
     triggerPopSound
   } = useApp();
 
-  // Persona animated status launcher states
-  const [launcherStep, setLauncherStep] = useState<"closed" | "menu" | "compose">("closed");
-  const [hoveredOption, setHoveredOption] = useState<DumpKind>("note");
-  const [kind, setKind] = useState<DumpKind>("note");
+  // Two distinct spaces: Stories (timed circular viewer + scrolling feed) vs Dums (Communautés)
+  const [section, setSection] = useState<"stories" | "communautes">("stories");
+  const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
 
-  // Composer fields (focused on active `kind`)
+  // Persona 3 Reload animated menu states
+  const [launcherStep, setLauncherStep] = useState<"closed" | "menu" | "compose">("closed");
+  const [hoveredOption, setHoveredOption] = useState<PersonaOptionId>("note");
+  const [activeOption, setActiveOption] = useState<PersonaOptionId>("note");
+
+  // Story/Dum composer fields
   const [text, setText] = useState("");
   const [mediaKey, setMediaKey] = useState("");
   const [photoDataUrl, setPhotoDataUrl] = useState("");
   const [accentClass, setAccentClass] = useState("bg-pop-yellow");
   const [selectedSongUrl, setSelectedSongUrl] = useState("");
   const [selectedSongTitle, setSelectedSongTitle] = useState("");
+  const [targetCommunityId, setTargetCommunityId] = useState<string>("");
   const [posting, setPosting] = useState(false);
+
+  // Community composer fields (when activeOption === "community")
+  const [communityName, setCommunityName] = useState("");
+  const [communityTopic, setCommunityTopic] = useState("");
+  const [communityDesc, setCommunityDesc] = useState("");
+  const [communityAvatarKey, setCommunityAvatarKey] = useState("studio-duo");
+  const [communityAccent, setCommunityAccent] = useState("bg-pop-yellow");
 
   // Video status upload & 5 Mo quota + quality reduction state
   const [selectedVideoFile, setSelectedVideoFile] = useState<File | null>(null);
@@ -119,9 +163,77 @@ export function DumpScreen() {
   const [compressingVideo, setCompressingVideo] = useState(false);
   const [compressionProgress, setCompressionProgress] = useState(0);
 
+  const selectedCommunity: Community | null = useMemo(
+    () => communities.find((c) => c.id === selectedCommunityId) || null,
+    [communities, selectedCommunityId]
+  );
+
+  // Separate personal Stories from Community Dums
+  const personalStories = useMemo(
+    () => dumps.filter((d) => !d.communityId),
+    [dumps]
+  );
+
+  const communityDums = useMemo(
+    () => (selectedCommunity ? dumps.filter((d) => d.communityId === selectedCommunity.id) : []),
+    [dumps, selectedCommunity]
+  );
+
+  // Group stories by author for aligned circled-avatar profile cards
+  const storyAuthors = useMemo<StoryAuthorSummary[]>(() => {
+    const grouped = new Map<string, Dump[]>();
+    for (const d of personalStories) {
+      const arr = grouped.get(d.ownerId) || [];
+      arr.push(d);
+      grouped.set(d.ownerId, arr);
+    }
+
+    const result: StoryAuthorSummary[] = [];
+    for (const [ownerId, list] of grouped.entries()) {
+      const sortedDesc = [...list].sort(
+        (a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0)
+      );
+      const latest = sortedDesc[0];
+      const isSelf = ownerId === user?.uid;
+      const matchedUser = isSelf
+        ? profile
+        : communityUsers.find((u) => u.uid === ownerId);
+      const timeLabel = latest.createdAt?.toDate
+        ? latest.createdAt.toDate().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+        : "À l'instant";
+
+      result.push({
+        ownerId,
+        authorName: matchedUser?.displayName || latest.authorName,
+        authorAvatarKey: matchedUser?.avatarKey || latest.authorAvatarKey,
+        photoDataUrl: matchedUser?.photoDataUrl,
+        isSelf,
+        latestTimeLabel: timeLabel,
+        stories: sortedDesc
+      });
+    }
+
+    result.sort((a, b) => {
+      if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1;
+      const aMs = a.stories[0]?.createdAt?.toMillis?.() ?? 0;
+      const bMs = b.stories[0]?.createdAt?.toMillis?.() ?? 0;
+      return bMs - aMs;
+    });
+
+    return result;
+  }, [personalStories, user?.uid, profile, communityUsers]);
+
+  // Menu options (hide "COMMUNAUTÉ" when posting a Dum inside an open community)
+  const visibleMenuOptions = useMemo(() => {
+    if (section === "communautes" && selectedCommunity) {
+      return PERSONA_OPTIONS.filter((o) => o.id !== "community");
+    }
+    return PERSONA_OPTIONS;
+  }, [section, selectedCommunity]);
+
   const activePersonaHint =
-    PERSONA_STATUS_OPTIONS.find((opt) => opt.id === hoveredOption)?.hint ||
-    "Choisis un type de statut";
+    visibleMenuOptions.find((opt) => opt.id === hoveredOption)?.hint ||
+    "Choisis une option";
 
   const resetComposer = () => {
     setText("");
@@ -133,10 +245,23 @@ export function DumpScreen() {
     setVideoInspect(null);
     setPreparedVideo(null);
     setCompressionProgress(0);
+    setCommunityName("");
+    setCommunityTopic("");
+    setCommunityDesc("");
+    setCommunityAvatarKey("studio-duo");
+    setCommunityAccent("bg-pop-yellow");
   };
 
-  const openPersonaMenu = () => {
+  const openPersonaMenu = (presetOption?: PersonaOptionId) => {
     triggerPopSound("tap");
+    setTargetCommunityId(section === "communautes" && selectedCommunity ? selectedCommunity.id : "");
+    if (presetOption) {
+      resetComposer();
+      setActiveOption(presetOption);
+      setHoveredOption(presetOption);
+      setLauncherStep("compose");
+      return;
+    }
     setHoveredOption("note");
     setLauncherStep("menu");
   };
@@ -146,10 +271,10 @@ export function DumpScreen() {
     resetComposer();
   };
 
-  const selectPersonaKind = (chosen: DumpKind) => {
+  const selectPersonaOption = (chosen: PersonaOptionId) => {
     triggerPopSound("sticker");
     resetComposer();
-    setKind(chosen);
+    setActiveOption(chosen);
     setAccentClass(chosen === "photo" || chosen === "mood" ? "bg-pop-pink" : "bg-pop-yellow");
     setLauncherStep("compose");
   };
@@ -160,7 +285,7 @@ export function DumpScreen() {
       const dataUrl = await compressImageFileToDataUrl(file);
       setPhotoDataUrl(dataUrl);
       triggerPopSound("sticker");
-      showToast("Photo prête pour ton statut !");
+      showToast("Photo prête !");
     } catch {
       showToast("Image non reconnue ou trop lourde.");
     }
@@ -198,7 +323,7 @@ export function DumpScreen() {
       } else if (!info.needsCompressionForCloud) {
         await handleReduceVideoQuality(file);
       } else {
-        showToast("Vidéo prête à être optimisée pour le statut.");
+        showToast("Vidéo prête à être optimisée.");
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Format vidéo non pris en charge.";
@@ -208,8 +333,35 @@ export function DumpScreen() {
     }
   };
 
-  const handlePublish = async () => {
+  const handleCreateCommunity = async () => {
     if (!user || !profile || posting) return;
+    if (!communityName.trim()) {
+      showToast("Donne un nom à ta communauté.");
+      return;
+    }
+    setPosting(true);
+    try {
+      const newId = await createCommunity(user.uid, profile, {
+        name: communityName,
+        description: communityDesc,
+        topic: communityTopic || "Général",
+        avatarKey: communityAvatarKey,
+        accentClass: communityAccent
+      });
+      setJoinedCommunityIds((prev) => new Set(prev).add(newId));
+      setSection("communautes");
+      setSelectedCommunityId(newId);
+      closeLauncher();
+      triggerPopSound("send");
+      showToast("Communauté créée !");
+    } finally {
+      setPosting(false);
+    }
+  };
+
+  const handlePublishDumpOrStory = async () => {
+    if (!user || !profile || posting || activeOption === "community") return;
+    const kind = activeOption;
 
     let videoResult = preparedVideo;
     if (kind === "video" && selectedVideoFile && !videoResult) {
@@ -249,6 +401,8 @@ export function DumpScreen() {
               ? "Statut photo"
               : "Statut");
 
+      const targetCom = communities.find((c) => c.id === targetCommunityId);
+
       await createDump(user.uid, profile, {
         kind,
         text: finalText,
@@ -256,14 +410,20 @@ export function DumpScreen() {
         videoDataUrl: videoResult?.videoDataUrl || "",
         posterDataUrl: photoDataUrl || videoResult?.posterDataUrl || "",
         videoMeta: videoResult?.qualityNote || "",
+        communityId: targetCom?.id || "",
+        communityName: targetCom?.name || "",
         accentClass
       });
 
       closeLauncher();
       triggerPopSound("send");
       if (settings?.dumpNotifs ?? true) {
-        showToast("Statut publié !");
-        sendAppNotification(`${profile.displayName} · Dump`, finalText, false);
+        showToast(targetCom ? `Dum publié dans ${targetCom.name} !` : "Story publiée !");
+        sendAppNotification(
+          `${profile.displayName} · ${targetCom ? targetCom.name : "Story"}`,
+          finalText,
+          false
+        );
       }
     } finally {
       setPosting(false);
@@ -283,28 +443,217 @@ export function DumpScreen() {
     await toggleDumpLike(user.uid, dumpId, currentlyLiked);
   };
 
-  const handleDelete = async (dumpId: string) => {
+  const handleDeleteDump = async (dumpId: string) => {
     await deleteDump(dumpId);
     triggerPopSound("tap");
-    showToast("Statut supprimé.");
+    showToast("Publication supprimée.");
+  };
+
+  const handleToggleJoin = async (community: Community) => {
+    if (!user || !profile) return;
+    const isMember = joinedCommunityIds.has(community.id);
+    setJoinedCommunityIds((prev) => {
+      const next = new Set(prev);
+      if (isMember) next.delete(community.id);
+      else next.add(community.id);
+      return next;
+    });
+    triggerPopSound("like");
+    await toggleCommunityMembership(user.uid, community.id, profile.displayName, isMember);
+    showToast(isMember ? `Tu as quitté ${community.name}.` : `Bienvenue dans ${community.name} !`);
+  };
+
+  const handleDeleteCommunity = async (community: Community) => {
+    await deleteCommunity(community.id);
+    if (selectedCommunityId === community.id) {
+      setSelectedCommunityId(null);
+    }
+    triggerPopSound("tap");
+    showToast("Communauté supprimée.");
   };
 
   const canSubmit =
     !posting &&
     !compressingVideo &&
-    (Boolean(text.trim()) ||
-      (kind === "photo" && Boolean(photoDataUrl)) ||
-      (kind === "video" && (Boolean(preparedVideo) || Boolean(selectedVideoFile))) ||
-      (kind === "track" && Boolean(mediaKey)));
+    (activeOption === "community"
+      ? Boolean(communityName.trim())
+      : Boolean(text.trim()) ||
+        (activeOption === "photo" && Boolean(photoDataUrl)) ||
+        (activeOption === "video" && (Boolean(preparedVideo) || Boolean(selectedVideoFile))) ||
+        (activeOption === "track" && Boolean(mediaKey)));
 
-  const activeKindMeta = PERSONA_STATUS_OPTIONS.find((o) => o.id === kind) || PERSONA_STATUS_OPTIONS[0];
+  const activeKindMeta =
+    PERSONA_OPTIONS.find((o) => o.id === activeOption) || PERSONA_OPTIONS[0];
+
+  const renderPostCard = (d: Dump, allowFullscreenStory: boolean) => {
+    const isLiked = likedDumpIds.has(d.id);
+    const dateStr = d.createdAt?.toDate
+      ? d.createdAt.toDate().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+      : "À l'instant";
+    const ytVideoId =
+      d.kind === "track" && d.mediaKey.startsWith("yt:")
+        ? extractYoutubeVideoId(d.mediaKey.slice(3))
+        : null;
+    const dumpPlayKey = `dump-${d.id}`;
+    const isTrackPlaying = playingMusicId === dumpPlayKey;
+    const matchedAuthor =
+      d.ownerId === user?.uid ? profile : communityUsers.find((u) => u.uid === d.ownerId);
+
+    return (
+      <article
+        key={d.id}
+        className="rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low pop-shadow-sm overflow-hidden flex flex-col justify-between"
+      >
+        <div
+          className={`px-4 py-2.5 ${d.accentClass} text-light-on-background border-b-2 border-light-on-background flex items-center justify-between gap-2`}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              if (allowFullscreenStory) {
+                openStoryViewer(d.ownerId, d.id);
+              }
+            }}
+            className={`flex items-center gap-2.5 min-w-0 ${allowFullscreenStory ? "cursor-pointer" : ""}`}
+          >
+            <div
+              className={
+                allowFullscreenStory
+                  ? "p-[2px] rounded-full bg-gradient-to-tr from-light-primary via-pop-pink to-white shrink-0"
+                  : "shrink-0"
+              }
+            >
+              <img
+                src={resolveAvatarSrc(matchedAuthor?.avatarKey || d.authorAvatarKey, matchedAuthor?.photoDataUrl)}
+                alt={d.authorName}
+                className="w-8 h-8 rounded-full object-cover border border-light-on-background bg-white"
+              />
+            </div>
+            <div className="min-w-0 text-left">
+              <span className="font-title font-bold text-xs truncate block">{d.authorName}</span>
+              <span className="font-label text-[10px] uppercase font-semibold opacity-80 tabular-nums">
+                {d.kind === "track" ? "Musique" : d.kind} · {dateStr}
+              </span>
+            </div>
+          </button>
+
+          {allowFullscreenStory && (
+            <button
+              type="button"
+              onClick={() => openStoryViewer(d.ownerId, d.id)}
+              className="px-2.5 py-1 rounded-sm bg-light-surface-container-lowest text-light-on-background border border-light-on-background font-label text-[10px] uppercase font-bold inline-flex items-center gap-1 cursor-pointer hover:bg-pop-yellow shrink-0"
+            >
+              <Play className="w-3 h-3" fill="currentColor" />
+              <span>Story</span>
+            </button>
+          )}
+        </div>
+
+        {d.videoDataUrl ? (
+          <div className="w-full border-b-2 border-light-on-background bg-black">
+            <video
+              src={d.videoDataUrl}
+              poster={d.posterDataUrl || undefined}
+              controls
+              playsInline
+              className="w-full max-h-80 object-cover"
+            />
+            {d.videoMeta && (
+              <div className="px-3 py-1 bg-light-surface-container-low dark:bg-dark-surface-container text-[10px] font-label text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                {d.videoMeta}
+              </div>
+            )}
+          </div>
+        ) : d.posterDataUrl ? (
+          <div
+            onClick={() => allowFullscreenStory && openStoryViewer(d.ownerId, d.id)}
+            className={`w-full max-h-80 border-b-2 border-light-on-background overflow-hidden ${
+              allowFullscreenStory ? "cursor-pointer" : ""
+            }`}
+          >
+            <img src={d.posterDataUrl} alt={d.text} className="w-full h-full max-h-80 object-cover" />
+          </div>
+        ) : ytVideoId ? (
+          <div className="p-3.5 bg-light-surface-container-low dark:bg-dark-surface-container border-b-2 border-light-on-background flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src={getYoutubeThumbnailUrl(ytVideoId)}
+                alt={d.text}
+                className="w-14 h-11 rounded-md object-cover border-2 border-light-on-background shrink-0"
+              />
+              <div className="min-w-0">
+                <span className="font-label text-[10px] uppercase text-light-primary dark:text-dark-primary font-bold">
+                  YouTube Audio
+                </span>
+                <p className="font-title text-xs font-bold truncate">{d.text}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                togglePersonMusic(dumpPlayKey, "youtube", {
+                  url: `https://www.youtube.com/watch?v=${ytVideoId}`,
+                  title: d.text,
+                  personName: d.authorName
+                })
+              }
+              className="min-h-[40px] px-3 py-1.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              {isTrackPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              <span>{isTrackPlaying ? "Pause" : "Écouter"}</span>
+            </button>
+          </div>
+        ) : d.mediaKey ? (
+          <div className="w-full max-h-64 border-b-2 border-light-on-background overflow-hidden">
+            <img
+              src={resolveAvatarSrc(d.mediaKey)}
+              alt={d.text}
+              className="w-full h-full max-h-64 object-cover"
+            />
+          </div>
+        ) : null}
+
+        <div className="p-4 flex flex-col gap-3">
+          <p className="font-body text-sm leading-relaxed break-words">{d.text}</p>
+
+          <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant/50">
+            <button
+              type="button"
+              onClick={() => void handleToggleLike(d.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm border-2 font-label text-xs font-semibold tabular-nums cursor-pointer ${
+                isLiked
+                  ? "bg-pop-yellow text-light-on-background border-light-on-background"
+                  : "border-light-outline-variant"
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" fill={isLiked ? "currentColor" : "none"} />
+              <span>{d.likesCount}</span>
+            </button>
+
+            {d.ownerId === user?.uid && (
+              <button
+                type="button"
+                aria-label="Supprimer"
+                onClick={() => void handleDeleteDump(d.id)}
+                className="p-1.5 rounded-sm text-light-error hover:bg-light-error-container cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  };
 
   return (
-    <main className="flex-1 p-3.5 sm:p-5 md:p-8 max-w-6xl w-full mx-auto flex flex-col gap-4 sm:gap-5">
-      {/* Clean Header + Single Primary CTA */}
+    <main className="flex-1 p-3.5 sm:p-5 md:p-8 max-w-5xl w-full mx-auto flex flex-col gap-4 sm:gap-5">
+      {/* Clean Header + Primary Persona CTA */}
       <header className="flex items-center justify-between gap-3 pb-3 border-b-2 border-light-on-background dark:border-dark-outline-variant">
         <div className="min-w-0">
-          <h1 className="font-headline text-2xl md:text-3xl font-bold truncate">Dump &amp; Statuts</h1>
+          <h1 className="font-headline text-2xl md:text-3xl font-bold truncate">
+            Stories &amp; Dums
+          </h1>
           <p className="font-label text-[11px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
             Quota vidéo {formatBytesMo(VIDEO_QUOTA_BYTES)} · {theme === "dark" ? "Nocturne" : "Diurne"}
           </p>
@@ -312,7 +661,7 @@ export function DumpScreen() {
 
         <button
           type="button"
-          onClick={openPersonaMenu}
+          onClick={() => openPersonaMenu()}
           className="min-h-[44px] px-4 sm:px-5 py-2 -skew-x-6 rounded-sm bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm hover:-translate-y-0.5 active:translate-y-0 transition-transform inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4 skew-x-6 shrink-0 stroke-[2.75]" />
@@ -322,193 +671,281 @@ export function DumpScreen() {
         </button>
       </header>
 
-      {/* People Bubbles Strip */}
-      {peopleBubbles.length > 0 && (
-        <section
-          aria-label="Statuts et bulles actives"
-          className="flex items-center gap-3.5 overflow-x-auto pb-1"
+      {/* Two Main Tabs: Stories (personnes + défilement) & Communautés (Dums) */}
+      <div className="grid grid-cols-2 gap-2.5 max-w-md">
+        <button
+          type="button"
+          onClick={() => {
+            triggerPopSound("tap");
+            setSection("stories");
+          }}
+          className={`min-h-[44px] px-4 py-2 -skew-x-3 rounded-md border-2 font-label text-xs uppercase font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+            section === "stories"
+              ? "bg-pop-pink text-light-on-background border-light-on-background pop-shadow-sm"
+              : "bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant"
+          }`}
         >
-          {peopleBubbles.map((person) => (
-            <button
-              key={person.id}
-              type="button"
-              onClick={() => setSelectedBubblePerson(person)}
-              className="shrink-0 flex flex-col items-center gap-1 cursor-pointer group"
-            >
-              <div
-                className={`w-14 h-14 rounded-xl border-2 overflow-hidden transition-transform group-hover:-translate-y-0.5 ${
-                  person.isSelf
-                    ? "border-light-primary ring-2 ring-pop-pink"
-                    : "border-light-on-background dark:border-dark-outline"
-                }`}
-              >
-                <img
-                  src={resolveAvatarSrc(person.avatarKey, person.photoDataUrl)}
-                  alt={person.name}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <span className="font-label text-[11px] truncate max-w-[70px]">
-                {person.isSelf ? "Moi" : person.name.split(/\s+/)[0]}
-              </span>
-            </button>
-          ))}
-        </section>
-      )}
+          <Sparkles className="w-4 h-4 skew-x-3" />
+          <span className="skew-x-3">Stories ({personalStories.length})</span>
+        </button>
 
-      {/* Feed Grid (Directly Visible Above the Fold) */}
-      {dumps.length === 0 ? (
-        <div className="rounded-xl p-8 sm:p-10 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-dashed border-light-on-background dark:border-dark-outline-variant text-center flex flex-col items-center gap-3.5">
-          <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            Aucun statut publié pour le moment.
-          </p>
-          <button
-            type="button"
-            onClick={openPersonaMenu}
-            className="min-h-[44px] px-5 py-2 -skew-x-6 rounded-sm bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold cursor-pointer"
-          >
-            <span className="inline-block skew-x-6">Publier un premier statut</span>
-          </button>
+        <button
+          type="button"
+          onClick={() => {
+            triggerPopSound("tap");
+            setSection("communautes");
+          }}
+          className={`min-h-[44px] px-4 py-2 -skew-x-3 rounded-md border-2 font-label text-xs uppercase font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${
+            section === "communautes"
+              ? "bg-pop-yellow text-light-on-background border-light-on-background pop-shadow-sm"
+              : "bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant"
+          }`}
+        >
+          <Users className="w-4 h-4 skew-x-3" />
+          <span className="skew-x-3">Communautés ({communities.length})</span>
+        </button>
+      </div>
+
+      {/* SECTION 1: STORIES */}
+      {section === "stories" ? (
+        <div className="flex flex-col gap-5">
+          {/* Aligned Circled Profiles With Active Story Rings */}
+          {storyAuthors.length > 0 && (
+            <section aria-label="Profils avec stories actives" className="flex flex-col gap-2.5">
+              <span className="font-label text-[11px] uppercase font-bold text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Profils en story · Touche un cercle pour regarder
+              </span>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                {storyAuthors.map((author) => (
+                  <button
+                    key={author.ownerId}
+                    type="button"
+                    onClick={() => {
+                      triggerPopSound("tap");
+                      openStoryViewer(author.ownerId);
+                    }}
+                    className="p-2.5 rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low pop-shadow-sm hover:-translate-y-0.5 transition-transform flex items-center gap-3 text-left cursor-pointer"
+                  >
+                    <div className="p-[3px] rounded-full bg-gradient-to-tr from-pop-yellow via-pop-pink to-light-primary shrink-0">
+                      <img
+                        src={resolveAvatarSrc(author.authorAvatarKey, author.photoDataUrl)}
+                        alt={author.authorName}
+                        className="w-12 h-12 rounded-full object-cover border-2 border-light-surface-container-lowest dark:border-dark-surface-container-low bg-white"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-title text-xs font-bold truncate">
+                        {author.isSelf ? "Ma story" : author.authorName}
+                      </p>
+                      <p className="font-label text-[10px] uppercase text-light-primary dark:text-dark-primary font-bold">
+                        {author.stories.length} story · {author.latestTimeLabel}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* Vertical Scrolling Stories Page */}
+          {personalStories.length === 0 ? (
+            <div className="rounded-xl p-8 sm:p-10 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-dashed border-light-on-background dark:border-dark-outline-variant text-center flex flex-col items-center gap-3.5">
+              <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Aucune story publiée pour le moment.
+              </p>
+              <button
+                type="button"
+                onClick={() => openPersonaMenu()}
+                className="min-h-[44px] px-5 py-2 -skew-x-6 rounded-sm bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold cursor-pointer"
+              >
+                <span className="inline-block skew-x-6">Publier un premier statut</span>
+              </button>
+            </div>
+          ) : (
+            <section aria-label="Défilement des stories" className="flex flex-col gap-4 max-w-2xl w-full mx-auto">
+              {personalStories.map((d) => renderPostCard(d, true))}
+            </section>
+          )}
         </div>
       ) : (
-        <section aria-label="Flux des statuts" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-          {dumps.map((d) => {
-            const isLiked = likedDumpIds.has(d.id);
-            const dateStr = d.createdAt?.toDate
-              ? d.createdAt.toDate().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
-              : "À l'instant";
-            const ytVideoId =
-              d.kind === "track" && d.mediaKey.startsWith("yt:")
-                ? extractYoutubeVideoId(d.mediaKey.slice(3))
-                : null;
-            const dumpPlayKey = `dump-${d.id}`;
-            const isTrackPlaying = playingMusicId === dumpPlayKey;
-
-            return (
-              <article
-                key={d.id}
-                className="rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low pop-shadow-sm overflow-hidden flex flex-col justify-between"
-              >
-                <div
-                  className={`px-4 py-2.5 ${d.accentClass} text-light-on-background border-b-2 border-light-on-background flex items-center justify-between gap-2`}
+        /* SECTION 2: COMMUNAUTÉS (DUMS) */
+        <div className="flex flex-col gap-4">
+          {!selectedCommunity ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="font-body text-xs sm:text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Les Dums rassemblent les communautés par centres d&apos;intérêt (séparées des groupes de Salons).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => openPersonaMenu("community")}
+                  className="min-h-[40px] px-4 py-1.5 -skew-x-6 rounded-sm bg-pop-pink text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <img
-                      src={resolveAvatarSrc(d.authorAvatarKey)}
-                      alt={d.authorName}
-                      className="w-7 h-7 rounded-sm object-cover border border-light-on-background shrink-0"
-                    />
-                    <span className="font-title font-bold text-xs truncate">{d.authorName}</span>
-                  </div>
-                  <span className="font-label text-[10px] uppercase font-semibold shrink-0 tabular-nums">
-                    {d.kind === "track" ? "musique" : d.kind} · {dateStr}
-                  </span>
+                  <Plus className="w-4 h-4 skew-x-6" />
+                  <span className="skew-x-6">Créer une communauté</span>
+                </button>
+              </div>
+
+              {communities.length === 0 ? (
+                <div className="rounded-xl p-8 sm:p-10 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-dashed border-light-on-background dark:border-dark-outline-variant text-center flex flex-col items-center gap-3.5">
+                  <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Aucune communauté (Dum) créée pour l&apos;instant.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openPersonaMenu("community")}
+                    className="min-h-[44px] px-5 py-2 -skew-x-6 rounded-sm bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold cursor-pointer"
+                  >
+                    <span className="inline-block skew-x-6">Créer la première communauté</span>
+                  </button>
                 </div>
-
-                {d.videoDataUrl ? (
-                  <div className="w-full border-b-2 border-light-on-background bg-black">
-                    <video
-                      src={d.videoDataUrl}
-                      poster={d.posterDataUrl || undefined}
-                      controls
-                      playsInline
-                      className="w-full h-48 object-cover"
-                    />
-                    {d.videoMeta && (
-                      <div className="px-3 py-1 bg-light-surface-container-low dark:bg-dark-surface-container text-[10px] font-label text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                        {d.videoMeta}
-                      </div>
-                    )}
-                  </div>
-                ) : d.posterDataUrl ? (
-                  <div className="w-full h-44 border-b-2 border-light-on-background overflow-hidden">
-                    <img
-                      src={d.posterDataUrl}
-                      alt={d.text}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ) : ytVideoId ? (
-                  <div className="p-3 bg-light-surface-container-low dark:bg-dark-surface-container border-b-2 border-light-on-background flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <img
-                        src={getYoutubeThumbnailUrl(ytVideoId)}
-                        alt={d.text}
-                        className="w-14 h-11 rounded-md object-cover border-2 border-light-on-background shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <span className="font-label text-[10px] uppercase text-light-primary dark:text-dark-primary font-bold">
-                          YouTube Audio
-                        </span>
-                        <p className="font-title text-xs font-bold truncate">{d.text}</p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        togglePersonMusic(dumpPlayKey, "youtube", {
-                          url: `https://www.youtube.com/watch?v=${ytVideoId}`,
-                          title: d.text,
-                          personName: d.authorName
-                        })
-                      }
-                      className="min-h-[40px] px-3 py-1.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                    >
-                      {isTrackPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      <span>{isTrackPlaying ? "Pause" : "Écouter"}</span>
-                    </button>
-                  </div>
-                ) : d.mediaKey ? (
-                  <div className="w-full h-44 border-b-2 border-light-on-background overflow-hidden">
-                    <img
-                      src={resolveAvatarSrc(d.mediaKey)}
-                      alt={d.text}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                ) : null}
-
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <p className="font-body text-sm leading-relaxed break-words">{d.text}</p>
-
-                  <div className="flex items-center justify-between pt-2 border-t border-light-outline-variant/50">
-                    <button
-                      type="button"
-                      onClick={() => void handleToggleLike(d.id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-sm border-2 font-label text-xs font-semibold tabular-nums cursor-pointer ${
-                        isLiked
-                          ? "bg-pop-yellow text-light-on-background border-light-on-background"
-                          : "border-light-outline-variant"
-                      }`}
-                    >
-                      <Zap className="w-3.5 h-3.5" fill={isLiked ? "currentColor" : "none"} />
-                      <span>{d.likesCount}</span>
-                    </button>
-
-                    {d.ownerId === user?.uid && (
-                      <button
-                        type="button"
-                        aria-label="Supprimer"
-                        onClick={() => void handleDelete(d.id)}
-                        className="p-1.5 rounded-sm text-light-error hover:bg-light-error-container cursor-pointer"
+              ) : (
+                <section aria-label="Liste des communautés" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {communities.map((com) => {
+                    const isMember = joinedCommunityIds.has(com.id);
+                    return (
+                      <article
+                        key={com.id}
+                        className="rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low pop-shadow-sm overflow-hidden flex flex-col justify-between"
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                        <div className={`px-4 py-3 ${com.accentClass} text-light-on-background border-b-2 border-light-on-background flex items-center justify-between gap-2`}>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <img
+                              src={resolveAvatarSrc(com.avatarKey)}
+                              alt={com.name}
+                              className="w-10 h-10 rounded-full object-cover border-2 border-light-on-background bg-white shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <h2 className="font-headline text-base font-bold truncate">{com.name}</h2>
+                              <span className="font-label text-[10px] uppercase font-bold opacity-85">
+                                {com.topic} · {com.membersCount} membre{com.membersCount > 1 ? "s" : ""}
+                              </span>
+                            </div>
+                          </div>
+
+                          {com.ownerId === user?.uid && (
+                            <button
+                              type="button"
+                              aria-label="Supprimer communauté"
+                              onClick={() => void handleDeleteCommunity(com)}
+                              className="p-1.5 rounded-sm bg-white/60 hover:bg-light-error-container text-light-error cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="p-4 flex-1 flex flex-col justify-between gap-3.5">
+                          <p className="font-body text-xs sm:text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant line-clamp-2">
+                            {com.description || `Communauté animée par ${com.creatorName}.`}
+                          </p>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleJoin(com)}
+                              className={`min-h-[40px] px-3 py-1.5 rounded-md border-2 font-label text-[11px] uppercase font-bold inline-flex items-center gap-1 cursor-pointer ${
+                                isMember
+                                  ? "bg-light-secondary-container text-light-on-secondary-container border-light-on-background"
+                                  : "bg-light-surface-container-low dark:bg-dark-surface-container border-light-on-background"
+                              }`}
+                            >
+                              {isMember && <Check className="w-3.5 h-3.5" />}
+                              <span>{isMember ? "Membre" : "Rejoindre"}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                triggerPopSound("tap");
+                                setSelectedCommunityId(com.id);
+                              }}
+                              className="flex-1 min-h-[40px] px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background font-label text-[11px] uppercase font-bold cursor-pointer"
+                            >
+                              Ouvrir le Dum
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </section>
+              )}
+            </>
+          ) : (
+            /* Open Community Feed */
+            <div className="flex flex-col gap-4">
+              <div className={`rounded-xl p-4 sm:p-5 ${selectedCommunity.accentClass} text-light-on-background border-2 border-light-on-background pop-shadow-sm flex flex-wrap items-center justify-between gap-3`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <button
+                    type="button"
+                    aria-label="Retour aux communautés"
+                    onClick={() => setSelectedCommunityId(null)}
+                    className="min-w-[40px] min-h-[40px] rounded-md bg-white border-2 border-light-on-background flex items-center justify-center hover:bg-pop-yellow cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <img
+                    src={resolveAvatarSrc(selectedCommunity.avatarKey)}
+                    alt={selectedCommunity.name}
+                    className="w-12 h-12 rounded-full object-cover border-2 border-light-on-background bg-white shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <h2 className="font-headline text-xl font-bold truncate">{selectedCommunity.name}</h2>
+                    <p className="font-label text-[11px] uppercase font-semibold">
+                      {selectedCommunity.topic} · {selectedCommunity.membersCount} membre{selectedCommunity.membersCount > 1 ? "s" : ""}
+                    </p>
                   </div>
                 </div>
-              </article>
-            );
-          })}
-        </section>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleJoin(selectedCommunity)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-md bg-white text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                  >
+                    {joinedCommunityIds.has(selectedCommunity.id) ? "Membre" : "Rejoindre"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openPersonaMenu()}
+                    className="min-h-[40px] px-3.5 py-1.5 -skew-x-6 rounded-sm bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-xs uppercase font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 skew-x-6" />
+                    <span className="skew-x-6">Poster un Dum</span>
+                  </button>
+                </div>
+              </div>
+
+              {communityDums.length === 0 ? (
+                <div className="rounded-xl p-8 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-dashed border-light-on-background dark:border-dark-outline-variant text-center flex flex-col items-center gap-3">
+                  <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Aucun Dum dans {selectedCommunity.name} pour le moment.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => openPersonaMenu()}
+                    className="min-h-[44px] px-5 py-2 -skew-x-6 rounded-sm bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold cursor-pointer"
+                  >
+                    <span className="inline-block skew-x-6">Lancer la communauté</span>
+                  </button>
+                </div>
+              ) : (
+                <section aria-label={`Dums de ${selectedCommunity.name}`} className="flex flex-col gap-4 max-w-2xl w-full mx-auto">
+                  {communityDums.map((d) => renderPostCard(d, false))}
+                </section>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Persona-Style Animated Status Selector & Focused Composer */}
+      {/* Persona 3 Reload Animated Launcher & Composer */}
       {launcherStep !== "closed" && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Ajouter un statut"
+          aria-label="Créer une story ou communauté"
           onClick={closeLauncher}
           className="fixed inset-0 z-50 bg-gradient-to-br from-[#1b0f0c]/92 via-[#2b1521]/90 to-[#120b16]/95 backdrop-blur-sm flex flex-col justify-between p-4 sm:p-8 persona-backdrop-in overflow-y-auto"
         >
@@ -521,7 +958,9 @@ export function DumpScreen() {
               <div className="flex items-center justify-between">
                 <div className="inline-flex items-center gap-2 -skew-x-12 px-3 py-1 bg-white text-light-on-background border-2 border-light-on-background">
                   <span className="skew-x-12 font-label text-[11px] uppercase font-bold">
-                    Nouveau statut
+                    {selectedCommunity && section === "communautes"
+                      ? `Dum · ${selectedCommunity.name}`
+                      : "Menu Création"}
                   </span>
                 </div>
                 <button
@@ -535,8 +974,8 @@ export function DumpScreen() {
               </div>
 
               {/* Staggered Persona Slanted Option Stack */}
-              <div className="my-auto py-6 flex flex-col items-start gap-2.5 sm:gap-3 pl-2 sm:pl-10">
-                {PERSONA_STATUS_OPTIONS.map((opt, idx) => {
+              <div className="my-auto py-5 flex flex-col items-start gap-2 sm:gap-2.5 pl-2 sm:pl-10">
+                {visibleMenuOptions.map((opt, idx) => {
                   const Icon = opt.icon;
                   const isFocused = hoveredOption === opt.id;
                   return (
@@ -545,9 +984,9 @@ export function DumpScreen() {
                       type="button"
                       onMouseEnter={() => setHoveredOption(opt.id)}
                       onFocus={() => setHoveredOption(opt.id)}
-                      onClick={() => selectPersonaKind(opt.id)}
+                      onClick={() => selectPersonaOption(opt.id)}
                       style={{ animationDelay: `${idx * 45}ms` }}
-                      className={`persona-item-in group relative flex items-center gap-3 px-5 sm:px-7 py-2.5 sm:py-3 transition-transform duration-150 cursor-pointer ${
+                      className={`persona-item-in group relative flex items-center gap-3 px-5 sm:px-7 py-2 sm:py-2.5 transition-transform duration-150 cursor-pointer ${
                         opt.offsetClass
                       } ${
                         isFocused
@@ -571,7 +1010,7 @@ export function DumpScreen() {
                     {activePersonaHint}
                   </p>
                   <p className="font-label text-[10px] uppercase text-white/70">
-                    Touche une option pour créer
+                    Touche une option pour continuer
                   </p>
                 </div>
                 <button
@@ -584,7 +1023,7 @@ export function DumpScreen() {
               </div>
             </div>
           ) : (
-            /* Focused Step 2 Composer for ONLY the chosen option */
+            /* Step 2: Focused Composer (Story / Dum OR Community creation) */
             <div
               onClick={(e) => e.stopPropagation()}
               className="persona-composer-in m-auto max-w-lg w-full rounded-xl border-2 border-light-on-background bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-background dark:text-dark-on-background p-4 sm:p-6 pop-shadow flex flex-col gap-4"
@@ -620,212 +1059,337 @@ export function DumpScreen() {
                 </button>
               </div>
 
-              {/* PHOTO MODE */}
-              {kind === "photo" && (
-                <div className="flex flex-col gap-3">
-                  {photoDataUrl ? (
-                    <div className="relative rounded-lg overflow-hidden border-2 border-light-on-background">
-                      <img
-                        src={photoDataUrl}
-                        alt="Aperçu"
-                        className="w-full max-h-56 object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setPhotoDataUrl("")}
-                        className="absolute top-2 right-2 px-2.5 py-1 rounded-sm bg-light-surface-container-lowest text-light-error border-2 border-light-on-background font-label text-[11px] uppercase font-bold cursor-pointer"
-                      >
-                        Changer
-                      </button>
-                    </div>
-                  ) : (
-                    <label className="min-h-[120px] rounded-lg border-2 border-dashed border-light-on-background bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col items-center justify-center gap-2 p-4 cursor-pointer hover:bg-pop-yellow/25 transition-colors">
-                      <Camera className="w-7 h-7 text-light-primary dark:text-dark-primary" />
-                      <span className="font-label text-xs uppercase font-bold">
-                        Choisir une photo
-                      </span>
+              {activeOption === "community" ? (
+                /* COMMUNITY CREATION FORM */
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="communityNameInput" className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                        Nom de la communauté
+                      </label>
                       <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          void handlePhotoSelect(e.target.files?.[0]);
-                          e.target.value = "";
-                        }}
+                        id="communityNameInput"
+                        type="text"
+                        maxLength={FIELD_LIMITS.communityNameMax}
+                        value={communityName}
+                        onChange={(e) => setCommunityName(e.target.value)}
+                        placeholder="Ex: Club Manga, Beats 2026..."
+                        className="px-3 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
                       />
-                    </label>
-                  )}
-                </div>
-              )}
-
-              {/* VIDEO MODE */}
-              {kind === "video" && (
-                <div className="flex flex-col gap-3">
-                  {!selectedVideoFile && !preparedVideo ? (
-                    <label className="min-h-[120px] rounded-lg border-2 border-dashed border-light-on-background bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col items-center justify-center gap-2 p-4 text-center cursor-pointer hover:bg-pop-yellow/25 transition-colors">
-                      <Film className="w-7 h-7 text-light-primary dark:text-dark-primary" />
-                      <span className="font-label text-xs uppercase font-bold">
-                        Importer une vidéo (5 Mo max)
-                      </span>
-                      <span className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                        Qualité ajustée automatiquement si le fichier dépasse 5 Mo
-                      </span>
-                      <input
-                        type="file"
-                        accept="video/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          void handleVideoSelect(e.target.files?.[0]);
-                          e.target.value = "";
-                        }}
-                      />
-                    </label>
-                  ) : (
-                    <div className="p-3 rounded-lg border-2 border-light-on-background bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="font-title text-xs font-bold truncate">
-                            {selectedVideoFile?.name || "Vidéo prête"}
-                          </div>
-                          <div className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
-                            {videoInspect?.exceedsQuota
-                              ? `${formatBytesMo(videoInspect.sizeBytes)} (> 5 Mo)`
-                              : videoInspect
-                                ? `${formatBytesMo(videoInspect.sizeBytes)} · ${videoInspect.durationSec}s`
-                                : "Prête"}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={resetComposer}
-                          className="px-2.5 py-1 rounded-sm border border-light-error text-light-error font-label text-[11px] uppercase cursor-pointer shrink-0"
-                        >
-                          Retirer
-                        </button>
-                      </div>
-
-                      {!preparedVideo && selectedVideoFile && (
-                        <button
-                          type="button"
-                          disabled={compressingVideo}
-                          onClick={() => void handleReduceVideoQuality()}
-                          className="min-h-[42px] w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold disabled:opacity-60 cursor-pointer"
-                        >
-                          <Upload className="w-4 h-4" />
-                          <span>
-                            {compressingVideo
-                              ? `Réduction ${compressionProgress}%`
-                              : videoInspect?.exceedsQuota
-                                ? "Réduire la qualité et préparer"
-                                : "Optimiser la vidéo"}
-                          </span>
-                        </button>
-                      )}
-
-                      {compressingVideo && (
-                        <div className="w-full h-2.5 rounded-sm bg-light-surface-container-high border border-light-on-background overflow-hidden">
-                          <div
-                            className="h-full bg-pop-pink transition-all duration-150"
-                            style={{ width: `${compressionProgress}%` }}
-                          />
-                        </div>
-                      )}
-
-                      {preparedVideo && (
-                        <div className="flex flex-col gap-2">
-                          <video
-                            src={preparedVideo.videoDataUrl}
-                            poster={preparedVideo.posterDataUrl || undefined}
-                            controls
-                            playsInline
-                            className="w-full h-44 rounded-md object-cover border-2 border-light-on-background bg-black"
-                          />
-                          <span className="font-label text-[11px] font-bold text-light-secondary dark:text-dark-secondary">
-                            {preparedVideo.qualityNote}
-                          </span>
-                        </div>
-                      )}
                     </div>
-                  )}
-                </div>
-              )}
 
-              {/* MUSIC MODE (Type song name directly!) */}
-              {kind === "track" && (
-                <YoutubeSongPicker
-                  selectedUrl={selectedSongUrl}
-                  selectedTitle={selectedSongTitle}
-                  onSelectTrack={(track) => {
-                    setSelectedSongUrl(track.watchUrl);
-                    setSelectedSongTitle(track.title);
-                    setMediaKey(`yt:${track.videoId}`);
-                    if (!text.trim()) {
-                      setText(track.title);
-                    }
-                  }}
-                  onClearTrack={() => {
-                    setSelectedSongUrl("");
-                    setSelectedSongTitle("");
-                    setMediaKey("");
-                  }}
-                />
-              )}
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="communityTopicInput" className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                        Thème
+                      </label>
+                      <input
+                        id="communityTopicInput"
+                        type="text"
+                        maxLength={FIELD_LIMITS.communityTopicMax}
+                        value={communityTopic}
+                        onChange={(e) => setCommunityTopic(e.target.value)}
+                        placeholder="Ex: Musique, Gaming, Art"
+                        className="px-3 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
+                      />
+                    </div>
+                  </div>
 
-              {/* Caption / Note Input */}
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="dumpComposerText" className="font-label text-[11px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                  {kind === "track"
-                    ? "Mot sur ce son (optionnel)"
-                    : kind === "photo" || kind === "video"
-                      ? "Légende (optionnel)"
-                      : "Ton message"}
-                </label>
-                <textarea
-                  id="dumpComposerText"
-                  rows={kind === "note" || kind === "mood" ? 3 : 2}
-                  maxLength={FIELD_LIMITS.dumpTextMax}
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder={
-                    kind === "mood"
-                      ? "Ex: Ambiance studio tard le soir..."
-                      : kind === "track"
-                        ? "Ex: Le refrain tourne en boucle..."
-                        : "Écris quelque chose..."
-                  }
-                  className="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none resize-none"
-                />
-              </div>
-
-              {/* Compact Accent Picker */}
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-label text-[11px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">
-                    Couleur
-                  </span>
-                  {FRAME_COLORS.slice(0, 4).map((c) => (
-                    <button
-                      key={c.className}
-                      type="button"
-                      aria-label={c.label}
-                      onClick={() => setAccentClass(c.className)}
-                      className={`w-7 h-7 rounded-sm ${c.className} border-2 border-light-on-background cursor-pointer transition-transform ${
-                        accentClass === c.className ? "ring-2 ring-light-primary scale-110" : ""
-                      }`}
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="communityDescInput" className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                      Description (optionnel)
+                    </label>
+                    <textarea
+                      id="communityDescInput"
+                      rows={2}
+                      maxLength={FIELD_LIMITS.communityDescMax}
+                      value={communityDesc}
+                      onChange={(e) => setCommunityDesc(e.target.value)}
+                      placeholder="Ce qu'on partage dans ce Dum..."
+                      className="px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none resize-none"
                     />
-                  ))}
-                </div>
+                  </div>
 
-                <button
-                  type="button"
-                  disabled={!canSubmit}
-                  onClick={() => void handlePublish()}
-                  className="min-h-[44px] px-5 py-2 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold disabled:opacity-50 cursor-pointer"
-                >
-                  {posting ? "Envoi..." : compressingVideo ? `${compressionProgress}%` : "Publier"}
-                </button>
-              </div>
+                  <div className="flex flex-col gap-1.5">
+                    <span className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                      Icône
+                    </span>
+                    <div className="grid grid-cols-5 sm:grid-cols-9 gap-2">
+                      {ARTWORK_CATALOG.map((item) => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => setCommunityAvatarKey(item.key)}
+                          className={`aspect-square rounded-full overflow-hidden border-2 cursor-pointer ${
+                            communityAvatarKey === item.key
+                              ? "border-light-primary ring-2 ring-pop-yellow"
+                              : "border-light-on-background/40"
+                          }`}
+                        >
+                          <img src={item.src} alt={item.label} className="w-full h-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                        Couleur
+                      </span>
+                      {FRAME_COLORS.slice(0, 4).map((c) => (
+                        <button
+                          key={c.className}
+                          type="button"
+                          aria-label={c.label}
+                          onClick={() => setCommunityAccent(c.className)}
+                          className={`w-7 h-7 rounded-sm ${c.className} border-2 border-light-on-background cursor-pointer transition-transform ${
+                            communityAccent === c.className ? "ring-2 ring-light-primary scale-110" : ""
+                          }`}
+                        />
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!canSubmit}
+                      onClick={() => void handleCreateCommunity()}
+                      className="min-h-[44px] px-5 py-2 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                      {posting ? "Création..." : "Créer"}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                /* STORY OR COMMUNITY DUM COMPOSER */
+                <>
+                  {/* Destination selector (Story vs a Community) */}
+                  {communities.length > 0 && (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-on-background/40">
+                      <span className="font-label text-[11px] uppercase font-bold">Publier dans :</span>
+                      <select
+                        value={targetCommunityId}
+                        onChange={(e) => setTargetCommunityId(e.target.value)}
+                        aria-label="Destination de publication"
+                        className="font-label text-xs bg-transparent outline-none cursor-pointer font-bold"
+                      >
+                        <option value="">Ma Story (Profil)</option>
+                        {communities.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            Dum · {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {/* PHOTO MODE */}
+                  {activeOption === "photo" && (
+                    <div className="flex flex-col gap-3">
+                      {photoDataUrl ? (
+                        <div className="relative rounded-lg overflow-hidden border-2 border-light-on-background">
+                          <img
+                            src={photoDataUrl}
+                            alt="Aperçu"
+                            className="w-full max-h-56 object-cover"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setPhotoDataUrl("")}
+                            className="absolute top-2 right-2 px-2.5 py-1 rounded-sm bg-light-surface-container-lowest text-light-error border-2 border-light-on-background font-label text-[11px] uppercase font-bold cursor-pointer"
+                          >
+                            Changer
+                          </button>
+                        </div>
+                      ) : (
+                        <label className="min-h-[120px] rounded-lg border-2 border-dashed border-light-on-background bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col items-center justify-center gap-2 p-4 cursor-pointer hover:bg-pop-yellow/25 transition-colors">
+                          <Camera className="w-7 h-7 text-light-primary dark:text-dark-primary" />
+                          <span className="font-label text-xs uppercase font-bold">
+                            Choisir une photo
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              void handlePhotoSelect(e.target.files?.[0]);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  {/* VIDEO MODE */}
+                  {activeOption === "video" && (
+                    <div className="flex flex-col gap-3">
+                      {!selectedVideoFile && !preparedVideo ? (
+                        <label className="min-h-[120px] rounded-lg border-2 border-dashed border-light-on-background bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col items-center justify-center gap-2 p-4 text-center cursor-pointer hover:bg-pop-yellow/25 transition-colors">
+                          <Film className="w-7 h-7 text-light-primary dark:text-dark-primary" />
+                          <span className="font-label text-xs uppercase font-bold">
+                            Importer une vidéo (5 Mo max)
+                          </span>
+                          <span className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                            Qualité ajustée automatiquement si le fichier dépasse 5 Mo
+                          </span>
+                          <input
+                            type="file"
+                            accept="video/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              void handleVideoSelect(e.target.files?.[0]);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                      ) : (
+                        <div className="p-3 rounded-lg border-2 border-light-on-background bg-light-surface-container-low dark:bg-dark-surface-container flex flex-col gap-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-title text-xs font-bold truncate">
+                                {selectedVideoFile?.name || "Vidéo prête"}
+                              </div>
+                              <div className="font-label text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
+                                {videoInspect?.exceedsQuota
+                                  ? `${formatBytesMo(videoInspect.sizeBytes)} (> 5 Mo)`
+                                  : videoInspect
+                                    ? `${formatBytesMo(videoInspect.sizeBytes)} · ${videoInspect.durationSec}s`
+                                    : "Prête"}
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={resetComposer}
+                              className="px-2.5 py-1 rounded-sm border border-light-error text-light-error font-label text-[11px] uppercase cursor-pointer shrink-0"
+                            >
+                              Retirer
+                            </button>
+                          </div>
+
+                          {!preparedVideo && selectedVideoFile && (
+                            <button
+                              type="button"
+                              disabled={compressingVideo}
+                              onClick={() => void handleReduceVideoQuality()}
+                              className="min-h-[42px] w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold disabled:opacity-60 cursor-pointer"
+                            >
+                              <Upload className="w-4 h-4" />
+                              <span>
+                                {compressingVideo
+                                  ? `Réduction ${compressionProgress}%`
+                                  : videoInspect?.exceedsQuota
+                                    ? "Réduire la qualité et préparer"
+                                    : "Optimiser la vidéo"}
+                              </span>
+                            </button>
+                          )}
+
+                          {compressingVideo && (
+                            <div className="w-full h-2.5 rounded-sm bg-light-surface-container-high border border-light-on-background overflow-hidden">
+                              <div
+                                className="h-full bg-pop-pink transition-all duration-150"
+                                style={{ width: `${compressionProgress}%` }}
+                              />
+                            </div>
+                          )}
+
+                          {preparedVideo && (
+                            <div className="flex flex-col gap-2">
+                              <video
+                                src={preparedVideo.videoDataUrl}
+                                poster={preparedVideo.posterDataUrl || undefined}
+                                controls
+                                playsInline
+                                className="w-full h-44 rounded-md object-cover border-2 border-light-on-background bg-black"
+                              />
+                              <span className="font-label text-[11px] font-bold text-light-secondary dark:text-dark-secondary">
+                                {preparedVideo.qualityNote}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* MUSIC MODE */}
+                  {activeOption === "track" && (
+                    <YoutubeSongPicker
+                      selectedUrl={selectedSongUrl}
+                      selectedTitle={selectedSongTitle}
+                      onSelectTrack={(track) => {
+                        setSelectedSongUrl(track.watchUrl);
+                        setSelectedSongTitle(track.title);
+                        setMediaKey(`yt:${track.videoId}`);
+                        if (!text.trim()) {
+                          setText(track.title);
+                        }
+                      }}
+                      onClearTrack={() => {
+                        setSelectedSongUrl("");
+                        setSelectedSongTitle("");
+                        setMediaKey("");
+                      }}
+                    />
+                  )}
+
+                  {/* Caption / Note Input */}
+                  <div className="flex flex-col gap-1.5">
+                    <label htmlFor="dumpComposerText" className="font-label text-[11px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                      {activeOption === "track"
+                        ? "Mot sur ce son (optionnel)"
+                        : activeOption === "photo" || activeOption === "video"
+                          ? "Légende (optionnel)"
+                          : "Ton message"}
+                    </label>
+                    <textarea
+                      id="dumpComposerText"
+                      rows={activeOption === "note" || activeOption === "mood" ? 3 : 2}
+                      maxLength={FIELD_LIMITS.dumpTextMax}
+                      value={text}
+                      onChange={(e) => setText(e.target.value)}
+                      placeholder={
+                        activeOption === "mood"
+                          ? "Ex: Ambiance studio tard le soir..."
+                          : activeOption === "track"
+                            ? "Ex: Le refrain tourne en boucle..."
+                            : "Écris quelque chose..."
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none resize-none"
+                    />
+                  </div>
+
+                  {/* Compact Accent Picker */}
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-label text-[11px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                        Couleur
+                      </span>
+                      {FRAME_COLORS.slice(0, 4).map((c) => (
+                        <button
+                          key={c.className}
+                          type="button"
+                          aria-label={c.label}
+                          onClick={() => setAccentClass(c.className)}
+                          className={`w-7 h-7 rounded-sm ${c.className} border-2 border-light-on-background cursor-pointer transition-transform ${
+                            accentClass === c.className ? "ring-2 ring-light-primary scale-110" : ""
+                          }`}
+                        />
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!canSubmit}
+                      onClick={() => void handlePublishDumpOrStory()}
+                      className="min-h-[44px] px-5 py-2 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                      {posting ? "Envoi..." : compressingVideo ? `${compressionProgress}%` : "Publier"}
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
