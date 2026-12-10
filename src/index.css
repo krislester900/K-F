@@ -251,94 +251,54 @@
   50% { transform: translate3d(0, -2px, 0) scale(1.01); }
 }
 
-/* Main bubble: visible -> slight lift -> burst/pop out -> disappear -> reappear with light bounce */
+/* Main bubble: gentle float + light bounce, always visible */
 @keyframes thoughtBubbleCycle {
-  0% {
+  0%, 100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
-  14% {
+  25% {
     opacity: 1;
-    transform: translate3d(0, -3px, 0) scale(1.02);
+    transform: translate3d(0, -3px, 0) scale(1.01);
   }
-  24% {
+  45% {
     opacity: 1;
-    transform: translate3d(0, -5px, 0) scale(1.06);
+    transform: translate3d(0, -5px, 0) scale(1.02);
   }
-  32% {
-    opacity: 0;
-    transform: translate3d(0, -10px, 0) scale(1.18);
-  }
-  44% {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.72);
-  }
-  56% {
+  65% {
     opacity: 1;
-    transform: translate3d(0, 2px, 0) scale(0.96);
+    transform: translate3d(0, -2px, 0) scale(1.008);
   }
-  68% {
+  82% {
     opacity: 1;
-    transform: translate3d(0, -4px, 0) scale(1.03);
-  }
-  80% {
-    opacity: 1;
-    transform: translate3d(0, 1px, 0) scale(0.995);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 1px, 0) scale(0.998);
   }
 }
 
-/* Trail dots form from below, float up, then pop/disappear before reappearing */
+/* Trail dots stay visible with a soft upward bob */
 @keyframes thoughtPuffPop {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.2);
-  }
-  10% {
-    opacity: 1;
-    transform: translate3d(0, 2px, 0) scale(0.9);
-  }
-  22% {
+  0%, 100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
   }
-  40% {
-    opacity: 0.95;
+  35% {
+    opacity: 1;
     transform: translate3d(0, -2px, 0) scale(1.04);
   }
-  52% {
-    opacity: 0;
-    transform: translate3d(0, -8px, 0) scale(1.18);
-  }
-  70% {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.25);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(0, 8px, 0) scale(0.2);
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -1px, 0) scale(1.01);
   }
 }
 
 @keyframes thoughtBurst {
-  0%, 20% {
-    opacity: 0;
-    transform: scale(0.35) rotate(0deg);
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.9) rotate(0deg);
   }
-  28% {
+  50% {
     opacity: 1;
-    transform: scale(1) rotate(10deg);
-  }
-  38% {
-    opacity: 0.85;
-    transform: scale(1.25) rotate(-8deg);
-  }
-  46%, 100% {
-    opacity: 0;
-    transform: scale(0.2) rotate(14deg);
+    transform: scale(1.12) rotate(8deg);
   }
 }
 
@@ -347,19 +307,19 @@
 }
 
 .thought-bubble-cycle {
-  animation: thoughtBubbleCycle 3.4s cubic-bezier(0.22, 0.9, 0.2, 1) infinite;
+  animation: thoughtBubbleCycle 3.2s cubic-bezier(0.22, 0.9, 0.2, 1) infinite;
   transform-origin: center bottom;
-  will-change: transform, opacity;
+  will-change: transform;
 }
 
 .thought-puff-pop {
-  animation: thoughtPuffPop 3.4s cubic-bezier(0.2, 0.8, 0.2, 1) infinite;
+  animation: thoughtPuffPop 2.8s ease-in-out infinite;
   transform-origin: center;
-  will-change: transform, opacity;
+  will-change: transform;
 }
 
 .thought-burst {
-  animation: thoughtBurst 3.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: thoughtBurst 2.8s ease-in-out infinite;
   will-change: transform, opacity;
 }
 
