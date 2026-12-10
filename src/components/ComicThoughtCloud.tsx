@@ -63,7 +63,7 @@ export function ComicThoughtCloud({
       } mb-1`}
     >
       {/* Comic Cloud Body with scalloped puffs */}
-      <div className="relative pt-1.5 thought-cloud-float">
+      <div className="relative pt-1.5 thought-bubble-cycle">
         {/* Top comic cloud bumps */}
         <span
           aria-hidden="true"
@@ -79,8 +79,8 @@ export function ComicThoughtCloud({
         />
 
         {/* Pop sparkle animation (soft, in design colors) */}
-        <span aria-hidden="true" className="absolute -top-2 -right-1 text-pop-pink text-[10px] font-bold thought-burst pointer-events-none">✦</span>
-        <span aria-hidden="true" className="absolute -top-1 -left-1 text-light-primary dark:text-dark-primary text-[9px] font-bold thought-burst pointer-events-none" style={{ animationDelay: "0.9s" }}>✦</span>
+        <span aria-hidden="true" className="absolute -top-2 -right-1 text-pop-pink text-[10px] font-bold thought-burst pointer-events-none" style={{ animationDelay: "0.2s" }}>✦</span>
+        <span aria-hidden="true" className="absolute -top-1 -left-1 text-light-primary dark:text-dark-primary text-[9px] font-bold thought-burst pointer-events-none" style={{ animationDelay: "0.35s" }}>✦</span>
 
         {/* Cloud main bubble */}
         <div
@@ -139,12 +139,12 @@ export function ComicThoughtCloud({
       <span
         aria-hidden="true"
         className={`mt-0.5 w-1.5 h-1.5 rounded-full border ${borderColor} ${cloudSurface} thought-puff-pop`}
-        style={{ animationDelay: "0.25s" }}
+        style={{ animationDelay: "0.18s" }}
       />
       <span
         aria-hidden="true"
         className={`mt-0.5 w-1 h-1 rounded-full border ${borderColor} ${cloudSurface} thought-puff-pop`}
-        style={{ animationDelay: "0.5s" }}
+        style={{ animationDelay: "0.36s" }}
       />
     </div>
   );
