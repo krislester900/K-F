@@ -1701,7 +1701,7 @@ export function SalonScreen() {
           onClick={closePeek}
         >
           <div
-            className="w-full max-w-lg rounded-2xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low pop-shadow overflow-hidden modal-sheet-in"
+            className="w-full max-w-lg rounded-2xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low pop-shadow overflow-hidden pop-3d-in"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-4 py-3 bg-pop-yellow text-light-on-background border-b-2 border-light-on-background flex items-center justify-between gap-3">
