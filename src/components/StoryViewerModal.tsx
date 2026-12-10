@@ -50,6 +50,7 @@ export function StoryViewerModal() {
   const [paused, setPaused] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const progressRef = useRef<number>(0);
 
   const storyGroups = useMemo<StoryGroup[]>(() => {
     const personalStories = dumps.filter((d) => !d.communityId);
@@ -90,8 +91,18 @@ export function StoryViewerModal() {
     return groups;
   }, [dumps, user?.uid, profile, communityUsers]);
 
+  const lastInitTargetRef = useRef<string>("");
+
   useEffect(() => {
-    if (!storyViewerTarget) return;
+    if (!storyViewerTarget) {
+      lastInitTargetRef.current = "";
+      return;
+    }
+    const targetKey = `${storyViewerTarget.ownerId}:${storyViewerTarget.startDumpId || ""}`;
+    if (lastInitTargetRef.current === targetKey && activeOwnerId) {
+      return;
+    }
+
     const grp = storyGroups.find((g) => g.ownerId === storyViewerTarget.ownerId);
     if (!grp || grp.stories.length === 0) {
       closeStoryViewer();
@@ -100,11 +111,13 @@ export function StoryViewerModal() {
     const idx = storyViewerTarget.startDumpId
       ? Math.max(0, grp.stories.findIndex((s) => s.id === storyViewerTarget.startDumpId))
       : 0;
+    lastInitTargetRef.current = targetKey;
     setActiveOwnerId(grp.ownerId);
     setStoryIndex(idx);
+    progressRef.current = 0;
     setProgress(0);
     setPaused(false);
-  }, [storyViewerTarget, storyGroups, closeStoryViewer]);
+  }, [storyViewerTarget, storyGroups, closeStoryViewer, activeOwnerId]);
 
   const currentGroupIndex = storyGroups.findIndex((g) => g.ownerId === activeOwnerId);
   const currentGroup = currentGroupIndex >= 0 ? storyGroups[currentGroupIndex] : null;
@@ -117,6 +130,7 @@ export function StoryViewerModal() {
     }
     if (storyIndex + 1 < currentGroup.stories.length) {
       setStoryIndex((i) => i + 1);
+      progressRef.current = 0;
       setProgress(0);
       return;
     }
@@ -124,6 +138,7 @@ export function StoryViewerModal() {
       const nextGroup = storyGroups[currentGroupIndex + 1];
       setActiveOwnerId(nextGroup.ownerId);
       setStoryIndex(0);
+      progressRef.current = 0;
       setProgress(0);
       return;
     }
@@ -134,6 +149,7 @@ export function StoryViewerModal() {
     if (!currentGroup) return;
     if (storyIndex > 0) {
       setStoryIndex((i) => i - 1);
+      progressRef.current = 0;
       setProgress(0);
       return;
     }
@@ -141,29 +157,34 @@ export function StoryViewerModal() {
       const prevGroup = storyGroups[currentGroupIndex - 1];
       setActiveOwnerId(prevGroup.ownerId);
       setStoryIndex(Math.max(0, prevGroup.stories.length - 1));
+      progressRef.current = 0;
       setProgress(0);
       return;
     }
+    progressRef.current = 0;
     setProgress(0);
   }, [currentGroup, currentGroupIndex, storyGroups, storyIndex]);
 
   // Auto-advance timer for non-video stories (and fallback if video has no duration yet)
   useEffect(() => {
     if (!storyViewerTarget || !currentStory || paused || currentStory.videoDataUrl) return;
-    const startedAt = Date.now() - (progress / 100) * STORY_DURATION_MS;
-    const timer = window.setInterval(() => {
-      const elapsed = Date.now() - startedAt;
+    let raf = 0;
+    const startedAt = performance.now() - (progressRef.current / 100) * STORY_DURATION_MS;
+    const tick = (now: number) => {
+      const elapsed = now - startedAt;
       const pct = Math.min(100, (elapsed / STORY_DURATION_MS) * 100);
+      progressRef.current = pct;
       setProgress(pct);
       if (pct >= 100) {
-        window.clearInterval(timer);
         goNext();
+        return;
       }
-    }, 50);
+      raf = window.requestAnimationFrame(tick);
+    };
+    raf = window.requestAnimationFrame(tick);
 
-    return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storyViewerTarget, currentStory?.id, paused, goNext]);
+    return () => window.cancelAnimationFrame(raf);
+  }, [storyViewerTarget, currentStory?.id, currentStory?.videoDataUrl, paused, goNext]);
 
   // Sync video playback with pause/mute
   useEffect(() => {
@@ -178,6 +199,34 @@ export function StoryViewerModal() {
       });
     }
   }, [paused, muted, currentStory?.id, currentStory?.videoDataUrl]);
+
+  // Preload next story media for smoother transitions
+  useEffect(() => {
+    if (!currentGroup) return;
+    const candidates = [
+      currentGroup.stories[storyIndex + 1],
+      storyGroups[currentGroupIndex + 1]?.stories?.[0]
+    ].filter((s): s is Dump => Boolean(s));
+
+    for (const s of candidates) {
+      if (s.posterDataUrl) {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = s.posterDataUrl;
+      } else if (s.kind === "track" && s.mediaKey.startsWith("yt:")) {
+        const id = extractYoutubeVideoId(s.mediaKey.slice(3));
+        if (id) {
+          const img = new Image();
+          img.decoding = "async";
+          img.src = getYoutubeThumbnailUrl(id);
+        }
+      } else if (s.mediaKey) {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = resolveAvatarSrc(s.mediaKey);
+      }
+    }
+  }, [currentGroup, storyIndex, currentGroupIndex, storyGroups]);
 
   if (!storyViewerTarget || !currentGroup || !currentStory) return null;
 
@@ -219,6 +268,7 @@ export function StoryViewerModal() {
       closeStoryViewer();
     } else {
       setStoryIndex((i) => Math.max(0, Math.min(i, remaining.length - 1)));
+      progressRef.current = 0;
       setProgress(0);
     }
   };
@@ -228,7 +278,7 @@ export function StoryViewerModal() {
       role="dialog"
       aria-modal="true"
       aria-label={`Story de ${currentGroup.authorName}`}
-      className="fixed inset-0 z-50 bg-[#120b09] text-white flex flex-col justify-between select-none"
+      className="fixed inset-0 z-50 bg-[#120b09] text-white flex flex-col justify-between select-none persona-backdrop-in"
     >
       {/* Top Timed Progress Bars + Author Header */}
       <div className="relative z-20 p-3 sm:p-5 max-w-2xl w-full mx-auto flex flex-col gap-3 bg-gradient-to-b from-black/75 via-black/40 to-transparent">
@@ -246,7 +296,7 @@ export function StoryViewerModal() {
                 className="flex-1 h-1.5 rounded-full bg-white/25 overflow-hidden"
               >
                 <div
-                  className="h-full bg-pop-yellow transition-[width] duration-75 ease-linear"
+                  className="h-full bg-pop-yellow will-change-[width]"
                   style={{ width: `${widthPct}%` }}
                 />
               </div>
@@ -320,7 +370,7 @@ export function StoryViewerModal() {
       </div>
 
       {/* Main Full-Screen Story Canvas with Left / Right Tap Navigation */}
-      <div className="relative flex-1 min-h-0 max-w-2xl w-full mx-auto flex items-center justify-center px-3 py-2">
+      <div className="relative flex-1 min-h-0 max-w-2xl w-full mx-auto flex items-center justify-center px-3 py-2 motion-safe:animate-none">
         {/* Tap Left Zone */}
         <button
           type="button"
@@ -355,11 +405,14 @@ export function StoryViewerModal() {
               poster={currentStory.posterDataUrl || undefined}
               autoPlay
               playsInline
+              preload="auto"
               muted={muted}
               onTimeUpdate={(e) => {
                 const el = e.currentTarget;
                 if (el.duration && Number.isFinite(el.duration)) {
-                  setProgress(Math.min(100, (el.currentTime / el.duration) * 100));
+                  const pct = Math.min(100, (el.currentTime / el.duration) * 100);
+                  progressRef.current = pct;
+                  setProgress(pct);
                 }
               }}
               onEnded={goNext}

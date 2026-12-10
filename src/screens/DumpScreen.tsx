@@ -763,7 +763,7 @@ export function DumpScreen() {
             </div>
           ) : (
             <section aria-label="Défilement des stories" className="flex flex-col gap-4 max-w-2xl w-full mx-auto">
-              {personalStories.map((d) => renderPostCard(d, true))}
+              {personalStories.map((d) => <div key={d.id} className="cv-auto">{renderPostCard(d, true)}</div>)}
             </section>
           )}
         </div>
@@ -932,7 +932,7 @@ export function DumpScreen() {
                 </div>
               ) : (
                 <section aria-label={`Dums de ${selectedCommunity.name}`} className="flex flex-col gap-4 max-w-2xl w-full mx-auto">
-                  {communityDums.map((d) => renderPostCard(d, false))}
+                  {communityDums.map((d) => <div key={d.id} className="cv-auto">{renderPostCard(d, false)}</div>)}
                 </section>
               )}
             </div>

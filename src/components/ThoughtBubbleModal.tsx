@@ -74,17 +74,6 @@ export function ThoughtBubbleModal() {
     return byName?.ownerId || null;
   })();
 
-  const matchedStoryOwnerId = (() => {
-    const personal = dumps.filter((d) => !d.communityId);
-    if (selectedBubblePerson.userUid && personal.some((d) => d.ownerId === selectedBubblePerson.userUid)) {
-      return selectedBubblePerson.userUid;
-    }
-    const byName = personal.find(
-      (d) => d.authorName.toLowerCase() === selectedBubblePerson.name.toLowerCase()
-    );
-    return byName?.ownerId || null;
-  })();
-
   const handleSave = async () => {
     if (!user || saving) return;
     setSaving(true);
@@ -194,11 +183,11 @@ export function ThoughtBubbleModal() {
       role="dialog"
       aria-modal="true"
       aria-label={`Profil de ${selectedBubblePerson.name}`}
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 persona-backdrop-in"
       onClick={() => setSelectedBubblePerson(null)}
     >
       <div
-        className="max-w-md w-full rounded-t-2xl sm:rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-4 sm:p-6 pop-shadow flex flex-col gap-4 max-h-[90dvh] overflow-y-auto"
+        className="max-w-md w-full rounded-t-2xl sm:rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-4 sm:p-6 pop-shadow flex flex-col gap-4 max-h-[90dvh] overflow-y-auto modal-sheet-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header: Profile & Close */}

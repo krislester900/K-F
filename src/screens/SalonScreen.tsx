@@ -163,23 +163,27 @@ export function SalonScreen() {
     };
   }, []);
 
-  const filteredSalons = salons.filter((s) => {
+  const filteredSalons = useMemo(() => {
     const q = threadSearch.trim().toLowerCase();
-    const matchesSearch =
-      !q || s.name.toLowerCase().includes(q) || s.lastMessageText.toLowerCase().includes(q);
-    if (!matchesSearch) return false;
-    if (threadFilter === "pinned") return s.pinned;
-    if (threadFilter === "group") return s.category === "group";
-    return true;
-  });
+    return salons.filter((s) => {
+      const matchesSearch =
+        !q || s.name.toLowerCase().includes(q) || s.lastMessageText.toLowerCase().includes(q);
+      if (!matchesSearch) return false;
+      if (threadFilter === "pinned") return s.pinned;
+      if (threadFilter === "group") return s.category === "group";
+      return true;
+    });
+  }, [salons, threadSearch, threadFilter]);
 
-  const visibleMessages = inChatQuery.trim()
-    ? messages.filter((m) => m.text.toLowerCase().includes(inChatQuery.trim().toLowerCase()))
-    : messages;
+  const visibleMessages = useMemo(() => {
+    const q = inChatQuery.trim().toLowerCase();
+    if (!q) return messages;
+    return messages.filter((m) => m.text.toLowerCase().includes(q));
+  }, [messages, inChatQuery]);
 
-  const selfBubble = peopleBubbles.find((p) => p.isSelf) || null;
-  const activeChatBubbles = peopleBubbles.filter((p) => !p.isSelf && p.hasChat);
-  const discoverBubbles = peopleBubbles.filter((p) => !p.isSelf && !p.hasChat);
+  const selfBubble = useMemo(() => peopleBubbles.find((p) => p.isSelf) || null, [peopleBubbles]);
+  const activeChatBubbles = useMemo(() => peopleBubbles.filter((p) => !p.isSelf && p.hasChat), [peopleBubbles]);
+  const discoverBubbles = useMemo(() => peopleBubbles.filter((p) => !p.isSelf && !p.hasChat), [peopleBubbles]);
 
   const conversationParticipants = useMemo(() => {
     if (!activeSalon) return [];

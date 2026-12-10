@@ -86,24 +86,11 @@ export function ProfileScreen() {
   }, [settings]);
 
   const myStories = dumps.filter((d) => d.ownerId === user?.uid && !d.communityId);
-  const myStories = dumps.filter((d) => d.ownerId === user?.uid && !d.communityId);
   const myDumpsCount = dumps.filter((d) => d.ownerId === user?.uid).length;
   const myStickersCount = stickers.filter((s) => s.ownerId === user?.uid).length;
   const previewSrc = resolveAvatarSrc(avatarKey, photoDataUrl);
   const playKey = "profile-preview";
   const isPlaying = playingMusicId === playKey;
-
-  const handleAvatarStoryClick = () => {
-    if (!user) return;
-    if (myStories.length > 0) {
-      triggerPopSound("tap");
-      openStoryViewer(user.uid);
-    } else {
-      triggerPopSound("tap");
-      showToast("Publie d'abord une story dans Dump & Statuts.");
-      setScreen("dump");
-    }
-  };
 
   const handleAvatarStoryClick = () => {
     if (!user) return;
