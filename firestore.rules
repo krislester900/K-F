@@ -371,7 +371,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'statusText', 'category', 'avatarKey', 'memberIds', 'memberNames',
+          'name', 'statusText', 'category', 'avatarKey', 'photoDataUrl', 'memberIds', 'memberNames',
           'watcherNames', 'pinned', 'unreadCount', 'lastMessageText',
           'lastMessageSender', 'updatedAt'
         ]);
