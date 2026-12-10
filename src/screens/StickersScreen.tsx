@@ -83,8 +83,8 @@ export function StickersScreen() {
   };
 
   return (
-    <main className="flex-1 p-5 md:p-8 max-w-6xl w-full mx-auto flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b-2 border-light-on-background dark:border-dark-outline-variant">
+    <main className="flex-1 p-3.5 sm:p-5 md:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5 sm:gap-6">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 pb-4 border-b-2 border-light-on-background dark:border-dark-outline-variant">
         <div>
           <h1 className="font-headline text-2xl md:text-3xl font-bold">Studio de Stickers</h1>
           <p className="font-label text-xs uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">
@@ -96,7 +96,7 @@ export function StickersScreen() {
           type="button"
           disabled={saving}
           onClick={() => void handleSaveSticker()}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background pop-shadow-sm hover:-translate-y-0.5 disabled:opacity-60 transition-all cursor-pointer"
+          className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background pop-shadow-sm hover:-translate-y-0.5 disabled:opacity-60 transition-all cursor-pointer"
         >
           <Wand2 className="w-4 h-4" />
           <span className="font-label text-xs uppercase font-semibold">
@@ -105,11 +105,11 @@ export function StickersScreen() {
         </button>
       </header>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         {/* Interactive Builder */}
         <section
           aria-label="Créateur de sticker"
-          className="lg:col-span-5 rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-5 flex flex-col gap-4 pop-shadow"
+          className="lg:col-span-5 rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-4 sm:p-5 flex flex-col gap-4 pop-shadow"
         >
           <div className="py-4 flex items-center justify-center bg-light-surface-container-low dark:bg-dark-surface-container rounded-lg border-2 border-dashed border-light-outline-variant">
             <div
@@ -144,7 +144,7 @@ export function StickersScreen() {
             className="w-full px-3.5 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
           />
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
               {FRAME_COLORS.map((c) => (
                 <button
@@ -152,7 +152,7 @@ export function StickersScreen() {
                   type="button"
                   aria-label={c.label}
                   onClick={() => setFrameClass(c.className)}
-                  className={`w-7 h-7 rounded-md ${c.className} border-2 border-light-on-background cursor-pointer ${
+                  className={`w-8 h-8 rounded-md ${c.className} border-2 border-light-on-background cursor-pointer ${
                     frameClass === c.className ? "scale-110 ring-2 ring-light-primary" : ""
                   }`}
                 />
@@ -165,7 +165,7 @@ export function StickersScreen() {
                   key={sh}
                   type="button"
                   onClick={() => setShape(sh)}
-                  className={`py-1 px-2 rounded-sm border font-label text-[11px] uppercase cursor-pointer ${
+                  className={`min-h-[36px] py-1 px-2.5 rounded-sm border font-label text-[11px] uppercase cursor-pointer ${
                     shape === sh
                       ? "bg-pop-yellow text-light-on-background border-light-on-background font-semibold"
                       : "border-light-outline-variant"
@@ -191,7 +191,7 @@ export function StickersScreen() {
             />
           </div>
 
-          <div className="grid grid-cols-5 gap-2">
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
             {ARTWORK_CATALOG.map((item) => (
               <button
                 key={item.key}
@@ -202,7 +202,7 @@ export function StickersScreen() {
                   imgKey === item.key ? "border-light-primary ring-2 ring-pop-yellow" : "border-light-on-background/40"
                 }`}
               >
-                <img src={item.src} alt={item.label} className="w-full h-11 object-cover rounded-sm" />
+                <img src={item.src} alt={item.label} className="w-full h-12 object-cover rounded-sm" />
               </button>
             ))}
           </div>
@@ -279,9 +279,9 @@ export function StickersScreen() {
                     <button
                       type="button"
                       onClick={() => void handleSendToActiveSalon(st)}
-                      className="flex-1 py-1.5 px-2 rounded-sm bg-white text-light-on-background border border-light-on-background font-label text-[11px] uppercase font-semibold inline-flex items-center justify-center gap-1 hover:bg-pop-yellow cursor-pointer"
+                      className="flex-1 min-h-[38px] py-1.5 px-2 rounded-sm bg-white text-light-on-background border border-light-on-background font-label text-[11px] uppercase font-semibold inline-flex items-center justify-center gap-1 hover:bg-pop-yellow cursor-pointer"
                     >
-                      <Send className="w-3 h-3" />
+                      <Send className="w-3.5 h-3.5" />
                       <span>Salon</span>
                     </button>
                     {st.ownerId === user?.uid && (
@@ -289,7 +289,7 @@ export function StickersScreen() {
                         type="button"
                         aria-label="Supprimer"
                         onClick={() => void handleDeleteSticker(st.id)}
-                        className="p-1.5 rounded-sm bg-white text-light-error border border-light-on-background hover:bg-light-error-container cursor-pointer"
+                        className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm bg-white text-light-error border border-light-on-background hover:bg-light-error-container cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

@@ -43,22 +43,22 @@ export function LoaderScreen() {
   const previewChars = ARTWORK_CATALOG.slice(1, 5);
 
   return (
-    <div className="min-h-screen w-full flex flex-col justify-between p-6 md:p-10 bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background relative overflow-hidden">
+    <div className="min-h-[100dvh] w-full flex flex-col justify-between p-4 sm:p-6 md:p-10 bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background relative overflow-hidden">
       <header className="relative z-10 flex items-center justify-between">
-        <span className="font-headline text-xl font-extrabold px-3.5 py-1 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm">
+        <span className="font-headline text-lg sm:text-xl font-extrabold px-3.5 py-1 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm">
           kris&amp;her
         </span>
         <button
           type="button"
           onClick={() => setScreen(user ? "salon" : "connexion")}
-          className="px-3.5 py-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline font-label text-xs uppercase font-semibold hover:bg-pop-pink hover:text-light-on-background transition-colors cursor-pointer"
+          className="min-h-[40px] px-3.5 py-1.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline font-label text-xs uppercase font-semibold hover:bg-pop-pink hover:text-light-on-background transition-colors cursor-pointer"
         >
           Passer →
         </button>
       </header>
 
-      <main className="relative z-10 max-w-md w-full mx-auto flex flex-col items-center text-center gap-6 my-auto">
-        <div className="w-24 h-24 rounded-lg bg-pop-pink border-2 border-light-on-background pop-shadow overflow-hidden">
+      <main className="relative z-10 max-w-md w-full mx-auto flex flex-col items-center text-center gap-5 sm:gap-6 my-auto py-4">
+        <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-lg bg-pop-pink border-2 border-light-on-background pop-shadow overflow-hidden">
           <img
             src="/artwork/kris-mascot.jpg"
             alt="Mascotte kris&her"
@@ -102,12 +102,12 @@ export function LoaderScreen() {
         </div>
       </main>
 
-      <footer className="relative z-10 flex flex-wrap items-center justify-between gap-3">
-        <span className="px-3 py-1 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline inline-flex items-center gap-2 font-label text-xs font-semibold">
+      <footer className="relative z-10 flex flex-wrap items-center justify-center sm:justify-between gap-2.5">
+        <span className="px-3 py-1.5 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline inline-flex items-center gap-2 font-label text-[11px] sm:text-xs font-semibold">
           <ChrisCoLogoMark size="sm" />
           <span>Créé par kris n&apos;dri corp · Fabriqué par kris n&apos;dri</span>
         </span>
-        <span className="px-3 py-1 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline font-label text-xs uppercase">
+        <span className="px-3 py-1.5 rounded-sm bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline font-label text-[11px] sm:text-xs uppercase">
           {theme === "dark" ? "Mode nocturne" : "Mode diurne"}
         </span>
       </footer>

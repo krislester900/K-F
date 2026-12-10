@@ -34,6 +34,7 @@ export interface UserProfile {
   thoughtText?: string;
   thoughtMusicTitle?: string;
   thoughtMusicPreset?: ThoughtMusicPreset;
+  thoughtMusicUrl?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -67,6 +68,7 @@ export interface Contact {
   thoughtText?: string;
   thoughtMusicTitle?: string;
   thoughtMusicPreset?: ThoughtMusicPreset;
+  thoughtMusicUrl?: string;
   createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
@@ -147,6 +149,7 @@ export interface PersonBubbleProfile {
   thoughtText: string;
   thoughtMusicTitle: string;
   thoughtMusicPreset: ThoughtMusicPreset;
+  thoughtMusicUrl?: string;
   isSelf?: boolean;
   contactId?: string;
   salonId?: string;
@@ -159,6 +162,7 @@ export const FIELD_LIMITS = {
   moodTagMax: 32,
   thoughtTextMax: 140,
   thoughtMusicTitleMax: 60,
+  thoughtMusicUrlMax: 200,
   phoneMax: 30,
   emailMax: 120,
   contactNameMax: 40,

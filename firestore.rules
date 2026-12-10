@@ -35,7 +35,12 @@ service cloud.firestore {
     }
 
     function isValidMusicPreset(preset) {
-      return preset in ['none', 'lofi', 'pop', 'night', 'funk'];
+      return preset in ['none', 'lofi', 'pop', 'night', 'funk', 'youtube'];
+    }
+
+    function isValidYoutubeUrl(val) {
+      return isValidString(val, 0, 200)
+        && (val == '' || val.matches('^https://(www\\.|m\\.|music\\.)?(youtube\\.com|youtu\\.be)/[a-zA-Z0-9_\\-?=&/%]+$'));
     }
 
     function isValidUserProfile(data, userId) {
@@ -46,7 +51,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'uid', 'displayName', 'handle', 'bio', 'avatarKey', 'photoDataUrl',
         'bannerColor', 'moodTag', 'thoughtText', 'thoughtMusicTitle',
-        'thoughtMusicPreset', 'createdAt', 'updatedAt'
+        'thoughtMusicPreset', 'thoughtMusicUrl', 'createdAt', 'updatedAt'
       ])
       && data.uid == userId
       && isValidString(data.displayName, 1, 40)
@@ -59,6 +64,7 @@ service cloud.firestore {
       && (!('thoughtText' in data) || isValidString(data.thoughtText, 0, 140))
       && (!('thoughtMusicTitle' in data) || isValidString(data.thoughtMusicTitle, 0, 60))
       && (!('thoughtMusicPreset' in data) || isValidMusicPreset(data.thoughtMusicPreset))
+      && (!('thoughtMusicUrl' in data) || isValidYoutubeUrl(data.thoughtMusicUrl))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -98,7 +104,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'ownerId', 'name', 'phone', 'avatarKey', 'photoDataUrl', 'online',
         'favorite', 'note', 'thoughtText', 'thoughtMusicTitle',
-        'thoughtMusicPreset', 'createdAt', 'updatedAt'
+        'thoughtMusicPreset', 'thoughtMusicUrl', 'createdAt', 'updatedAt'
       ])
       && isValidString(data.ownerId, 1, 128)
       && isValidString(data.name, 1, 40)
@@ -111,6 +117,7 @@ service cloud.firestore {
       && (!('thoughtText' in data) || isValidString(data.thoughtText, 0, 140))
       && (!('thoughtMusicTitle' in data) || isValidString(data.thoughtMusicTitle, 0, 60))
       && (!('thoughtMusicPreset' in data) || isValidMusicPreset(data.thoughtMusicPreset))
+      && (!('thoughtMusicUrl' in data) || isValidYoutubeUrl(data.thoughtMusicUrl))
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -256,7 +263,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName', 'handle', 'bio', 'avatarKey', 'photoDataUrl',
           'bannerColor', 'moodTag', 'thoughtText', 'thoughtMusicTitle',
-          'thoughtMusicPreset', 'updatedAt'
+          'thoughtMusicPreset', 'thoughtMusicUrl', 'updatedAt'
         ]);
       allow delete: if false;
 
@@ -309,7 +316,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'name', 'phone', 'avatarKey', 'photoDataUrl', 'online',
           'favorite', 'note', 'thoughtText', 'thoughtMusicTitle',
-          'thoughtMusicPreset', 'updatedAt'
+          'thoughtMusicPreset', 'thoughtMusicUrl', 'updatedAt'
         ]);
       allow delete: if isEmailVerified()
         && isValidId(contactId)

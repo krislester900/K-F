@@ -45,8 +45,22 @@ import {
   setScreenFocusWakeLock,
   type NotificationPermissionState
 } from "../utils/device";
-import { subscribeMusicPlayer, toggleThoughtMusic, type ThoughtMusicPreset } from "../utils/musicPlayer";
+import {
+  stopThoughtMusic,
+  subscribeMusicPlayer,
+  toggleThoughtMusic,
+  type ThoughtMusicPreset
+} from "../utils/musicPlayer";
 import { playPopSound } from "../utils/sound";
+import { extractYoutubeVideoId } from "../utils/youtube";
+
+export interface ActiveYoutubeTrack {
+  playKey: string;
+  videoId: string;
+  title: string;
+  personName: string;
+  paused: boolean;
+}
 
 interface AppContextValue {
   authReady: boolean;
@@ -84,7 +98,14 @@ interface AppContextValue {
   selectedBubblePerson: PersonBubbleProfile | null;
   setSelectedBubblePerson: (person: PersonBubbleProfile | null) => void;
   playingMusicId: string | null;
-  togglePersonMusic: (playKey: string, preset: ThoughtMusicPreset) => void;
+  activeYoutubeTrack: ActiveYoutubeTrack | null;
+  toggleYoutubePause: () => void;
+  stopYoutubeTrack: () => void;
+  togglePersonMusic: (
+    playKey: string,
+    preset: ThoughtMusicPreset,
+    opts?: { url?: string; title?: string; personName?: string }
+  ) => void;
   toastMessage: string | null;
   showToast: (msg: string) => void;
   triggerPopSound: (variant?: "send" | "sticker" | "like" | "tap") => void;
@@ -127,7 +148,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [publicStickers, setPublicStickers] = useState<Sticker[]>([]);
   const [communityUsers, setCommunityUsers] = useState<UserProfile[]>([]);
   const [selectedBubblePerson, setSelectedBubblePerson] = useState<PersonBubbleProfile | null>(null);
-  const [playingMusicId, setPlayingMusicId] = useState<string | null>(null);
+  const [synthPlayingId, setSynthPlayingId] = useState<string | null>(null);
+  const [activeYoutubeTrack, setActiveYoutubeTrack] = useState<ActiveYoutubeTrack | null>(null);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -137,9 +159,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const theme = settings?.theme ?? localTheme;
   const focusMode: FocusMode = settings?.focusMode ?? "off";
+  const playingMusicId =
+    activeYoutubeTrack && !activeYoutubeTrack.paused ? activeYoutubeTrack.playKey : synthPlayingId;
 
   useEffect(() => {
-    const unsub = subscribeMusicPlayer((id) => setPlayingMusicId(id));
+    const unsub = subscribeMusicPlayer((id) => setSynthPlayingId(id));
     return unsub;
   }, []);
 
@@ -463,6 +487,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         thoughtText: profile.thoughtText || "",
         thoughtMusicTitle: profile.thoughtMusicTitle || "",
         thoughtMusicPreset: profile.thoughtMusicPreset || "none",
+        thoughtMusicUrl: profile.thoughtMusicUrl || "",
         isSelf: true
       });
     }
@@ -487,6 +512,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         thoughtText: c.thoughtText || "",
         thoughtMusicTitle: c.thoughtMusicTitle || "",
         thoughtMusicPreset: c.thoughtMusicPreset || "none",
+        thoughtMusicUrl: c.thoughtMusicUrl || "",
         contactId: c.id,
         salonId: matchedSalon?.id
       });
@@ -507,6 +533,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         thoughtText: u.thoughtText || "",
         thoughtMusicTitle: u.thoughtMusicTitle || "",
         thoughtMusicPreset: u.thoughtMusicPreset || "none",
+        thoughtMusicUrl: u.thoughtMusicUrl || "",
         salonId: matchedSalon?.id
       });
     }
@@ -548,11 +575,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [uid, showToast]
   );
 
+  const toggleYoutubePause = useCallback(() => {
+    setActiveYoutubeTrack((prev) => (prev ? { ...prev, paused: !prev.paused } : null));
+  }, []);
+
+  const stopYoutubeTrack = useCallback(() => {
+    setActiveYoutubeTrack(null);
+  }, []);
+
   const togglePersonMusic = useCallback(
-    (playKey: string, preset: ThoughtMusicPreset) => {
+    (
+      playKey: string,
+      preset: ThoughtMusicPreset,
+      opts?: { url?: string; title?: string; personName?: string }
+    ) => {
+      if (preset === "youtube" || opts?.url) {
+        stopThoughtMusic();
+        const videoId = extractYoutubeVideoId(opts?.url || "");
+        if (!videoId) {
+          showToast("Aucun lien YouTube valide dans cette bulle.");
+          return;
+        }
+        setActiveYoutubeTrack((prev) => {
+          if (prev && prev.playKey === playKey) {
+            return { ...prev, paused: !prev.paused };
+          }
+          return {
+            playKey,
+            videoId,
+            title: opts?.title?.trim() || "Son YouTube",
+            personName: opts?.personName || "",
+            paused: false
+          };
+        });
+        return;
+      }
+
+      setActiveYoutubeTrack(null);
       toggleThoughtMusic(playKey, preset);
     },
-    []
+    [showToast]
   );
 
   const loginWithGoogle = useCallback(async () => {
@@ -654,6 +716,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     selectedBubblePerson,
     setSelectedBubblePerson,
     playingMusicId,
+    activeYoutubeTrack,
+    toggleYoutubePause,
+    stopYoutubeTrack,
     togglePersonMusic,
     toastMessage,
     showToast,

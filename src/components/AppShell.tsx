@@ -3,17 +3,22 @@ import {
   BellOff,
   MessageSquare,
   Moon,
+  Music,
   Palette,
+  Pause,
+  Play,
   Settings,
   Sparkles,
   Sun,
   User,
-  UserPlus
+  UserPlus,
+  X
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import type { AppScreen } from "../types/models";
+import { buildYoutubeEmbedUrl, getYoutubeThumbnailUrl } from "../utils/youtube";
 import { ChrisCoFooter } from "./ChrisCoBrand";
 import { ThoughtBubbleModal } from "./ThoughtBubbleModal";
 
@@ -36,6 +41,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     setFocusMode,
     profile,
     salons,
+    activeYoutubeTrack,
+    toggleYoutubePause,
+    stopYoutubeTrack,
     toastMessage,
     triggerPopSound
   } = useApp();
@@ -54,9 +62,51 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen w-full flex flex-col lg:flex-row bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background">
+    <div className="min-h-[100dvh] w-full flex flex-col lg:flex-row bg-light-background dark:bg-dark-background text-light-on-background dark:text-dark-on-background">
+      {/* Compact Mobile Top Header (h-12 = 48px + bottom nav 56px = 104px <= 15% cap) */}
+      <header className="lg:hidden sticky top-0 z-30 h-12 px-3 bg-pop-pink dark:bg-dark-surface-container border-b-2 border-light-on-background dark:border-dark-outline-variant flex items-center justify-between gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => handleNav("salon")}
+          className="inline-flex items-center gap-2 min-h-[44px] pr-2 cursor-pointer"
+          aria-label="Accueil kris&her Web"
+        >
+          <span className="w-8 h-8 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background flex items-center justify-center font-headline text-base font-extrabold shrink-0">
+            k
+          </span>
+          <span className="font-headline text-base font-extrabold tracking-tight text-light-on-background dark:text-dark-on-surface">
+            kris&amp;her
+          </span>
+        </button>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={cycleFocus}
+            aria-label="Basculer le mode Focus"
+            className={`min-w-[44px] h-9 px-2 rounded-md border-2 border-light-on-background dark:border-dark-outline flex items-center justify-center gap-1 font-label text-[10px] uppercase font-bold cursor-pointer ${
+              focusMode !== "off"
+                ? "bg-pop-yellow text-light-on-background"
+                : "bg-light-surface-container-lowest text-light-on-background dark:bg-dark-surface-container-high dark:text-dark-on-surface"
+            }`}
+          >
+            {focusMode === "deep" ? <BellOff className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+            <span>{focusMode === "off" ? "Focus" : focusMode === "chill" ? "Léger" : "Total"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void toggleTheme()}
+            aria-label="Mode diurne ou nocturne"
+            className="w-10 h-9 rounded-md bg-light-surface-container-lowest text-light-on-background dark:bg-dark-surface-container-high dark:text-dark-on-surface border-2 border-light-on-background dark:border-dark-outline flex items-center justify-center cursor-pointer"
+          >
+            {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+        </div>
+      </header>
+
       {/* Desktop Left Vibrant Rail */}
-      <aside className="hidden lg:flex lg:w-20 lg:shrink-0 flex-col items-center justify-between py-5 px-2 bg-pop-pink dark:bg-dark-surface-container border-r-2 border-light-on-background dark:border-dark-outline-variant sticky top-0 h-screen z-30">
+      <aside className="hidden lg:flex lg:w-20 lg:shrink-0 flex-col items-center justify-between py-5 px-2 bg-pop-pink dark:bg-dark-surface-container border-r-2 border-light-on-background dark:border-dark-outline-variant sticky top-0 h-[100dvh] z-30">
         <div className="flex flex-col items-center gap-5">
           <button
             type="button"
@@ -142,7 +192,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col pb-16 lg:pb-0">
+      <div className="flex-1 min-w-0 flex flex-col pb-14 lg:pb-0">
         <div className="flex-1 flex flex-col min-h-0">{children}</div>
         <ChrisCoFooter compact />
       </div>
@@ -150,7 +200,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Mobile Bottom Tab Bar */}
       <nav
         aria-label="Navigation mobile"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-md border-t-2 border-light-on-background dark:border-dark-outline-variant grid grid-cols-6 items-center px-1"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-14 pb-[env(safe-area-inset-bottom)] bg-light-surface-container-lowest/95 dark:bg-dark-surface-container/95 backdrop-blur-md border-t-2 border-light-on-background dark:border-dark-outline-variant grid grid-cols-6 items-center px-1"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -161,13 +211,20 @@ export function AppShell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => handleNav(item.id)}
               aria-label={item.label}
-              className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-sm transition-colors cursor-pointer ${
+              className={`relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-sm transition-colors cursor-pointer ${
                 active
                   ? "text-light-primary dark:text-dark-primary font-bold"
                   : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
               }`}
             >
-              <Icon className="w-5 h-5" strokeWidth={active ? 2.5 : 2} />
+              <div className="relative">
+                <Icon className="w-5 h-5" strokeWidth={active ? 2.5 : 2} />
+                {item.id === "salon" && totalUnread > 0 && (
+                  <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-0.5 rounded-sm bg-pop-yellow text-light-on-background border border-light-on-background font-label text-[9px] font-bold flex items-center justify-center tabular-nums">
+                    {totalUnread > 9 ? "9+" : totalUnread}
+                  </span>
+                )}
+              </div>
               <span className="font-label text-[10px] tracking-tight truncate max-w-full px-0.5">
                 {item.shortLabel}
               </span>
@@ -179,12 +236,73 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Thought Bubble Profile Modal */}
       <ThoughtBubbleModal />
 
+      {/* Docked YouTube Thought Music Mini-Player */}
+      {activeYoutubeTrack && (
+        <aside
+          aria-label="Lecteur YouTube de la bulle de pensée"
+          className="fixed bottom-16 left-3 right-3 sm:left-auto sm:w-80 lg:bottom-5 lg:right-5 z-40 rounded-xl bg-light-surface-container-lowest dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline pop-shadow p-2.5 flex items-center gap-2.5"
+        >
+          <div className="w-16 h-12 rounded-md overflow-hidden border-2 border-light-on-background bg-black shrink-0 relative">
+            {activeYoutubeTrack.paused ? (
+              <img
+                src={getYoutubeThumbnailUrl(activeYoutubeTrack.videoId)}
+                alt={activeYoutubeTrack.title}
+                className="w-full h-full object-cover opacity-80"
+              />
+            ) : (
+              <iframe
+                key={`${activeYoutubeTrack.playKey}-${activeYoutubeTrack.videoId}`}
+                src={buildYoutubeEmbedUrl(activeYoutubeTrack.videoId)}
+                title={activeYoutubeTrack.title}
+                allow="autoplay; encrypted-media; picture-in-picture"
+                className="w-full h-full border-0"
+              />
+            )}
+          </div>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-1 text-[10px] font-label uppercase text-light-primary dark:text-dark-primary font-bold">
+              <Music className="w-3 h-3 shrink-0" />
+              <span className="truncate">
+                {activeYoutubeTrack.personName ? `Bulle de ${activeYoutubeTrack.personName}` : "YouTube"}
+              </span>
+            </div>
+            <div className="font-title text-xs font-bold truncate">{activeYoutubeTrack.title}</div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={toggleYoutubePause}
+              aria-label={activeYoutubeTrack.paused ? "Reprendre YouTube" : "Pause YouTube"}
+              className="w-9 h-9 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background flex items-center justify-center cursor-pointer"
+            >
+              {activeYoutubeTrack.paused ? (
+                <Play className="w-4 h-4" fill="currentColor" />
+              ) : (
+                <Pause className="w-4 h-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={stopYoutubeTrack}
+              aria-label="Fermer le lecteur YouTube"
+              className="w-9 h-9 rounded-md border-2 border-light-on-background dark:border-dark-outline flex items-center justify-center hover:bg-light-error-container cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </aside>
+      )}
+
       {/* Global Feedback Toast */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 lg:bottom-6 right-4 lg:right-6 z-50 px-4 py-2.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-semibold"
+          className={`fixed left-3 right-3 sm:left-auto sm:right-4 lg:right-6 z-50 px-4 py-2.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-semibold text-center sm:text-left ${
+            activeYoutubeTrack ? "bottom-36 lg:bottom-24" : "bottom-16 lg:bottom-6"
+          }`}
         >
           {toastMessage}
         </div>

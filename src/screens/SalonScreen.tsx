@@ -44,6 +44,7 @@ import {
   type ActiveRecorderSession
 } from "../utils/audioRecorder";
 import { MUSIC_PRESETS } from "../utils/musicPlayer";
+import { ComicThoughtCloud } from "../components/ComicThoughtCloud";
 
 export function SalonScreen() {
   const {
@@ -527,81 +528,155 @@ export function SalonScreen() {
   };
 
   const renderPersonStripCard = (person: PersonBubbleProfile, variant: "self" | "chat" | "discover") => {
-    const hasThought = Boolean(person.thoughtText);
-    const hasMusic = person.thoughtMusicPreset !== "none";
     const playKey = `strip-${person.id}`;
     const isPlaying = playingMusicId === playKey;
     return (
-      <div key={person.id} className="shrink-0 flex flex-col items-center gap-1 max-w-[82px]">
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => {
-              triggerPopSound("tap");
-              setSelectedBubblePerson(person);
-            }}
-            className="flex flex-col items-center group cursor-pointer"
-          >
-            {(hasThought || hasMusic) && (
-              <span
-                className={`mb-1 px-1.5 py-0.5 rounded-sm border border-light-on-background text-[9px] font-label font-bold max-w-[78px] truncate whitespace-nowrap ${
-                  variant === "discover"
-                    ? "bg-light-surface-container-lowest text-light-on-background"
-                    : "bg-pop-yellow text-light-on-background"
-                }`}
-              >
-                {person.thoughtText ? person.thoughtText.slice(0, 12) : "Bulle ♪"}
-              </span>
-            )}
+      <div key={person.id} className="shrink-0 flex flex-col items-center justify-end gap-1 min-w-[76px]">
+        <ComicThoughtCloud
+          person={person}
+          isPlaying={isPlaying}
+          highlight={variant !== "discover"}
+          onOpenModal={() => {
+            triggerPopSound("tap");
+            setSelectedBubblePerson(person);
+          }}
+          onToggleMusic={() =>
+            togglePersonMusic(playKey, person.thoughtMusicPreset, {
+              url: person.thoughtMusicUrl,
+              title: person.thoughtMusicTitle,
+              personName: person.name
+            })
+          }
+        />
 
-            <div
-              className={`w-12 h-12 rounded-xl overflow-hidden border-2 transition-transform group-hover:-translate-y-0.5 ${
-                variant === "self"
-                  ? "border-light-primary ring-2 ring-pop-pink"
-                  : variant === "chat"
-                    ? "border-light-on-background dark:border-dark-outline"
-                    : "border-dashed border-light-on-background/60 dark:border-dark-outline/70 opacity-90"
-              }`}
-            >
-              <img
-                src={resolveAvatarSrc(person.avatarKey, person.photoDataUrl)}
-                alt={person.name}
-                className="w-full h-full object-cover"
-              />
-            </div>
-          </button>
-
-          {hasMusic && (
-            <button
-              type="button"
-              aria-label={isPlaying ? "Pause musique" : "Écouter bulle musicale"}
-              onClick={() => togglePersonMusic(playKey, person.thoughtMusicPreset)}
-              className={`absolute -bottom-1 -right-1 w-6 h-6 rounded-full border border-light-on-background flex items-center justify-center cursor-pointer ${
-                isPlaying ? "bg-light-primary text-light-on-primary" : "bg-pop-yellow text-light-on-background"
-              }`}
-            >
-              {isPlaying ? <Pause className="w-3 h-3" /> : <Music className="w-3 h-3" />}
-            </button>
-          )}
-        </div>
         <button
           type="button"
           onClick={() => {
             triggerPopSound("tap");
             setSelectedBubblePerson(person);
           }}
-          className="font-label text-[10px] truncate max-w-[76px] text-center cursor-pointer"
+          className="flex flex-col items-center gap-1 group cursor-pointer"
         >
-          {variant === "self" ? "Ma bulle" : person.name.split(/\s+/)[0]}
+          <div
+            className={`w-12 h-12 rounded-xl overflow-hidden border-2 transition-transform group-hover:-translate-y-0.5 ${
+              variant === "self"
+                ? "border-light-primary ring-2 ring-pop-pink"
+                : variant === "chat"
+                  ? "border-light-on-background dark:border-dark-outline"
+                  : "border-dashed border-light-on-background/60 dark:border-dark-outline/70 opacity-90"
+            }`}
+          >
+            <img
+              src={resolveAvatarSrc(person.avatarKey, person.photoDataUrl)}
+              alt={person.name}
+              className="w-full h-full object-cover"
+            />
+          </div>
+          <span className="font-label text-[10px] truncate max-w-[80px] text-center">
+            {variant === "self" ? "Ma bulle" : person.name.split(/\s+/)[0]}
+          </span>
         </button>
       </div>
     );
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-[calc(100vh-4rem)] lg:min-h-[calc(100vh-2.6rem)] overflow-hidden">
+    <div className="flex-1 flex flex-col h-[calc(100dvh-6.5rem)] lg:h-[calc(100dvh-2.6rem)] overflow-hidden">
+      {/* Active Call HUD (Visible on mobile & desktop, even with 0 friends or on directory tab) */}
+      {activeCall && (
+        <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-pop-pink text-light-on-background border-b-2 border-light-on-background flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            {activeCall.mode === "video" && activeCall.hasVideoTrack && !activeCall.camOff ? (
+              <video
+                ref={localVideoRef}
+                autoPlay
+                muted
+                playsInline
+                className="w-20 h-14 sm:w-24 sm:h-16 rounded-md object-cover border-2 border-light-on-background bg-black shrink-0"
+              />
+            ) : (
+              <img
+                src={resolveAvatarSrc(activeSalon?.avatarKey || profile?.avatarKey, profile?.photoDataUrl)}
+                alt="Appel"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-md object-cover border-2 border-light-on-background shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <div className="font-title font-bold text-xs sm:text-sm truncate">
+                {activeCall.mode === "video" ? "Appel vidéo" : "Appel audio"}
+                {activeCall.label || activeSalon?.name ? ` · ${activeCall.label || activeSalon?.name}` : ""} ·{" "}
+                {formatTimer(activeCall.seconds)}
+              </div>
+              <div className="flex items-center gap-2 mt-0.5">
+                <span className="font-label text-[11px] uppercase">
+                  {activeCall.muted ? "Micro coupé" : activeCall.hasStream ? "Micro actif" : "Audio local"}
+                </span>
+                {!activeCall.muted && activeCall.hasStream && (
+                  <div className="flex items-center gap-0.5 h-3">
+                    {[0.5, 0.9, 0.7, 1].map((mult, idx) => (
+                      <span
+                        key={idx}
+                        className="w-1 bg-light-on-background rounded-full transition-all"
+                        style={{
+                          height: `${Math.max(3, Math.round(12 * Math.max(0.2, callMicLevel) * mult))}px`
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              aria-label="Tester sonnerie"
+              title="Tester sonnerie"
+              onClick={() => playCallTone("ring")}
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-md bg-white border-2 border-light-on-background flex items-center justify-center cursor-pointer"
+            >
+              <Volume2 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              aria-label={activeCall.muted ? "Réactiver le micro" : "Couper le micro"}
+              title={activeCall.muted ? "Réactiver micro" : "Couper micro"}
+              onClick={handleToggleCallMute}
+              className={`w-10 h-10 sm:w-9 sm:h-9 rounded-md border-2 border-light-on-background flex items-center justify-center cursor-pointer ${
+                activeCall.muted ? "bg-pop-yellow" : "bg-white"
+              }`}
+            >
+              {activeCall.muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              aria-label={activeCall.mode === "video" && !activeCall.camOff ? "Couper la caméra" : "Activer la caméra"}
+              title={activeCall.mode === "video" && !activeCall.camOff ? "Couper caméra" : "Activer caméra"}
+              onClick={() => void handleToggleCallCam()}
+              className={`w-10 h-10 sm:w-9 sm:h-9 rounded-md border-2 border-light-on-background flex items-center justify-center cursor-pointer ${
+                activeCall.mode === "video" && !activeCall.camOff ? "bg-pop-yellow" : "bg-white"
+              }`}
+            >
+              {activeCall.mode === "video" && !activeCall.camOff ? (
+                <Video className="w-4 h-4" />
+              ) : (
+                <VideoOff className="w-4 h-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleEndCall}
+              className="h-10 sm:h-9 px-3 sm:px-3.5 rounded-md bg-light-error text-white border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <PhoneOff className="w-4 h-4" />
+              <span>Fin</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Strip: Self + Active Discussions + Discover Profiles */}
-      <div className="px-4 pt-2.5 pb-2 border-b-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-end gap-4 overflow-x-auto shrink-0">
+      <div className="px-3 sm:px-4 pt-2 pb-2 border-b-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-low flex items-end gap-3 sm:gap-4 overflow-x-auto shrink-0">
         {selfBubble && renderPersonStripCard(selfBubble, "self")}
 
         {activeChatBubbles.length > 0 && (
@@ -670,70 +745,165 @@ export function SalonScreen() {
             </div>
           </div>
 
-          <div className="p-3 border-b border-light-outline-variant/40 dark:border-dark-outline-variant flex flex-col gap-2">
-            <label className="flex items-center gap-2 px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-on-background/40 dark:border-dark-outline">
-              <Search className="w-4 h-4 text-light-on-surface-variant shrink-0" />
-              <input
-                type="search"
-                value={threadSearch}
-                onChange={(e) => setThreadSearch(e.target.value)}
-                placeholder="Rechercher..."
-                className="w-full bg-transparent outline-none text-sm"
-              />
-            </label>
+          {salons.length > 0 && (
+            <div className="p-3 border-b border-light-outline-variant/40 dark:border-dark-outline-variant flex flex-col gap-2">
+              <label className="flex items-center gap-2 px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border border-light-on-background/40 dark:border-dark-outline">
+                <Search className="w-4 h-4 text-light-on-surface-variant shrink-0" />
+                <input
+                  type="search"
+                  value={threadSearch}
+                  onChange={(e) => setThreadSearch(e.target.value)}
+                  placeholder="Rechercher..."
+                  className="w-full bg-transparent outline-none text-sm"
+                />
+              </label>
 
-            <div className="grid grid-cols-3 gap-1">
-              {(
-                [
-                  { id: "all", label: "Tous" },
-                  { id: "pinned", label: "Favoris" },
-                  { id: "group", label: "Groupes" }
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setThreadFilter(f.id)}
-                  className={`py-1 rounded-sm font-label text-[11px] uppercase cursor-pointer ${
-                    threadFilter === f.id
-                      ? "bg-pop-pink text-light-on-background font-bold border border-light-on-background"
-                      : "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: "all", label: "Tous" },
+                    { id: "pinned", label: "Favoris" },
+                    { id: "group", label: "Groupes" }
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setThreadFilter(f.id)}
+                    className={`py-1 rounded-sm font-label text-[11px] uppercase cursor-pointer ${
+                      threadFilter === f.id
+                        ? "bg-pop-pink text-light-on-background font-bold border border-light-on-background"
+                        : "text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-1.5">
             {salons.length === 0 ? (
-              <div className="p-5 text-center flex flex-col items-center gap-3 my-auto">
+              <div className="p-3 sm:p-5 text-center flex flex-col items-center gap-3 my-auto w-full">
                 <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
                   Aucune discussion pour l&apos;instant.
                 </p>
                 <button
                   type="button"
                   onClick={() => void handleCreatePersonalSpace()}
-                  className="w-full py-2.5 px-3 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                  className="w-full min-h-[44px] py-2.5 px-3 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
                 >
                   Ouvrir mon espace perso
                 </button>
                 <button
                   type="button"
                   onClick={() => setShowNewGroupModal(true)}
-                  className="w-full py-2 px-3 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
+                  className="w-full min-h-[44px] py-2 px-3 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
                 >
                   Créer un groupe
                 </button>
                 <button
                   type="button"
                   onClick={() => setScreen("contacts")}
-                  className="w-full py-2 px-3 rounded-md bg-light-secondary-container text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full min-h-[44px] py-2 px-3 rounded-md bg-light-secondary-container text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   <span>Ajouter un ami</span>
                 </button>
+
+                {/* Mobile Audio, Calls & Music Quick Studio (accessible with 0 friends on < lg screens) */}
+                <div className="lg:hidden w-full mt-2 rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-low dark:bg-dark-surface-container p-3.5 text-left flex flex-col gap-3">
+                  <div className="font-headline text-sm font-bold">Studio Audio &amp; Appels</div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleStartCall("audio")}
+                      className="min-h-[44px] px-2.5 py-2 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-[11px] uppercase font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Phone className="w-3.5 h-3.5 shrink-0" />
+                      <span>Appel audio</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleStartCall("video")}
+                      className="min-h-[44px] px-2.5 py-2 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background font-label text-[11px] uppercase font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Video className="w-3.5 h-3.5 shrink-0" />
+                      <span>Appel vidéo</span>
+                    </button>
+                  </div>
+
+                  {isRecordingVoice ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background">
+                      <span className="font-label text-xs uppercase font-bold tabular-nums">
+                        Vocal · {formatTimer(voiceSeconds)}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleCancelVoiceRecording}
+                          className="min-h-[36px] px-2.5 py-1 rounded-sm bg-white border border-light-on-background font-label text-[11px] uppercase cursor-pointer"
+                        >
+                          Annuler
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleSendVoiceNote()}
+                          className="min-h-[36px] px-2.5 py-1 rounded-sm bg-pop-yellow border border-light-on-background font-label text-[11px] uppercase font-bold cursor-pointer"
+                        >
+                          Terminer
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleStartVoiceRecording()}
+                        className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                      >
+                        <Mic className="w-4 h-4 shrink-0" />
+                        <span>Enregistrer un vocal</span>
+                      </button>
+                      {localTestClip && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleVoiceNotePlayback("local-test", localTestClip.audioDataUrl, localTestClip.durationSec)
+                          }
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
+                        >
+                          {playingVoiceId === "local-test" ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                          <span>{localTestClip.durationSec}s</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-light-outline-variant/60">
+                    {MUSIC_PRESETS.filter((m) => m.id !== "none" && m.id !== "youtube").map((m) => {
+                      const key = `preview-${m.id}`;
+                      const playing = playingMusicId === key;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => togglePersonMusic(key, m.id)}
+                          className={`min-h-[40px] px-2 py-1.5 rounded-md border-2 font-label text-[11px] flex items-center justify-center gap-1.5 cursor-pointer ${
+                            playing
+                              ? "bg-pop-yellow text-light-on-background border-light-on-background font-bold"
+                              : "bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant"
+                          }`}
+                        >
+                          {playing ? <Pause className="w-3.5 h-3.5 shrink-0" /> : <Music className="w-3.5 h-3.5 shrink-0" />}
+                          <span className="truncate">{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             ) : filteredSalons.length === 0 ? (
               <div className="p-5 text-center font-body text-xs text-light-on-surface-variant">
@@ -786,98 +956,6 @@ export function SalonScreen() {
             mobileShowChat ? "flex" : "hidden lg:flex"
           } flex-1 min-w-0 flex-col bg-light-background dark:bg-dark-background`}
         >
-          {/* Active Call HUD (Available anywhere, even with 0 friends) */}
-          {activeCall && (
-            <div className="px-4 py-3 bg-pop-pink text-light-on-background border-b-2 border-light-on-background flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                {activeCall.mode === "video" && activeCall.hasVideoTrack && !activeCall.camOff ? (
-                  <video
-                    ref={localVideoRef}
-                    autoPlay
-                    muted
-                    playsInline
-                    className="w-24 h-16 rounded-md object-cover border-2 border-light-on-background bg-black"
-                  />
-                ) : (
-                  <img
-                    src={resolveAvatarSrc(activeSalon?.avatarKey || profile?.avatarKey, profile?.photoDataUrl)}
-                    alt="Appel"
-                    className="w-11 h-11 rounded-md object-cover border-2 border-light-on-background"
-                  />
-                )}
-                <div>
-                  <div className="font-title font-bold text-sm">
-                    {activeCall.mode === "video" ? "Appel vidéo" : "Appel audio"}
-                    {activeCall.label || activeSalon?.name ? ` · ${activeCall.label || activeSalon?.name}` : ""} ·{" "}
-                    {formatTimer(activeCall.seconds)}
-                  </div>
-                  <div className="flex items-center gap-2 mt-0.5">
-                    <span className="font-label text-[11px] uppercase">
-                      {activeCall.muted ? "Micro coupé" : activeCall.hasStream ? "Micro actif" : "Audio local"}
-                    </span>
-                    {!activeCall.muted && activeCall.hasStream && (
-                      <div className="flex items-center gap-0.5 h-3">
-                        {[0.5, 0.9, 0.7, 1].map((mult, idx) => (
-                          <span
-                            key={idx}
-                            className="w-1 bg-light-on-background rounded-full transition-all"
-                            style={{
-                              height: `${Math.max(3, Math.round(12 * Math.max(0.2, callMicLevel) * mult))}px`
-                            }}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  aria-label="Tester sonnerie"
-                  title="Tester sonnerie"
-                  onClick={() => playCallTone("ring")}
-                  className="p-2 rounded-md bg-white border-2 border-light-on-background cursor-pointer"
-                >
-                  <Volume2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  aria-label={activeCall.muted ? "Réactiver le micro" : "Couper le micro"}
-                  title={activeCall.muted ? "Réactiver micro" : "Couper micro"}
-                  onClick={handleToggleCallMute}
-                  className={`p-2 rounded-md border-2 border-light-on-background cursor-pointer ${
-                    activeCall.muted ? "bg-pop-yellow" : "bg-white"
-                  }`}
-                >
-                  {activeCall.muted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-                </button>
-                <button
-                  type="button"
-                  aria-label={activeCall.mode === "video" && !activeCall.camOff ? "Couper la caméra" : "Activer la caméra"}
-                  title={activeCall.mode === "video" && !activeCall.camOff ? "Couper caméra" : "Activer caméra"}
-                  onClick={() => void handleToggleCallCam()}
-                  className={`p-2 rounded-md border-2 border-light-on-background cursor-pointer ${
-                    activeCall.mode === "video" && !activeCall.camOff ? "bg-pop-yellow" : "bg-white"
-                  }`}
-                >
-                  {activeCall.mode === "video" && !activeCall.camOff ? (
-                    <Video className="w-4 h-4" />
-                  ) : (
-                    <VideoOff className="w-4 h-4" />
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleEndCall}
-                  className="px-3.5 py-2 rounded-md bg-light-error text-white border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <PhoneOff className="w-4 h-4" />
-                  <span>Fin</span>
-                </button>
-              </div>
-            </div>
-          )}
 
           {!activeSalon ? (
             /* Clean Empty State with Working Audio, Call, Music & Personal Space Tools */
@@ -1014,7 +1092,7 @@ export function SalonScreen() {
                     Sons pour ta bulle de pensée
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {MUSIC_PRESETS.filter((m) => m.id !== "none").map((m) => {
+                    {MUSIC_PRESETS.filter((m) => m.id !== "none" && m.id !== "youtube").map((m) => {
                       const key = `preview-${m.id}`;
                       const playing = playingMusicId === key;
                       return (
@@ -1040,21 +1118,21 @@ export function SalonScreen() {
           ) : (
             <>
               {/* Conversation Header: Participant Heads + Thought Bubbles + Mention Watchers */}
-              <header className="px-4 py-3 border-b-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
+              <header className="px-3 sm:px-4 py-2.5 sm:py-3 border-b-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <button
                       type="button"
                       onClick={() => setMobileShowChat(false)}
                       aria-label="Retour"
-                      className="lg:hidden p-2 rounded-md border-2 border-light-on-background cursor-pointer"
+                      className="lg:hidden w-10 h-10 rounded-md border-2 border-light-on-background flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       <ArrowLeft className="w-4 h-4" />
                     </button>
-                    <h2 className="font-headline text-lg font-bold truncate">{activeSalon.name}</h2>
+                    <h2 className="font-headline text-base sm:text-lg font-bold truncate">{activeSalon.name}</h2>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                     <button
                       type="button"
                       aria-label="Rechercher"
@@ -1110,47 +1188,40 @@ export function SalonScreen() {
                 {(conversationParticipants.length > 0 || watcherBubbles.length > 0) && (
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     {conversationParticipants.length > 0 && (
-                      <div className="flex items-center gap-2 overflow-x-auto py-0.5">
+                      <div className="flex items-end gap-3 overflow-x-auto py-1">
                         {conversationParticipants.map((p) => {
                           const playKey = `header-${p.id}`;
                           const isPlaying = playingMusicId === playKey;
-                          const hasThought = Boolean(p.thoughtText);
-                          const hasMusic = p.thoughtMusicPreset !== "none";
                           return (
-                            <div
-                              key={p.id}
-                              className="flex items-center gap-2 pr-2.5 pl-1 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-on-background/40 dark:border-dark-outline shrink-0"
-                            >
+                            <div key={p.id} className="shrink-0 flex flex-col items-center justify-end gap-1">
+                              <ComicThoughtCloud
+                                person={p}
+                                variant="compact"
+                                highlight
+                                isPlaying={isPlaying}
+                                onOpenModal={() => setSelectedBubblePerson(p)}
+                                onToggleMusic={() =>
+                                  togglePersonMusic(playKey, p.thoughtMusicPreset, {
+                                    url: p.thoughtMusicUrl,
+                                    title: p.thoughtMusicTitle,
+                                    personName: p.name
+                                  })
+                                }
+                              />
                               <button
                                 type="button"
                                 onClick={() => setSelectedBubblePerson(p)}
-                                className="flex items-center gap-2 text-left cursor-pointer"
+                                className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-on-background/40 dark:border-dark-outline cursor-pointer"
                               >
                                 <img
                                   src={resolveAvatarSrc(p.avatarKey, p.photoDataUrl)}
                                   alt={p.name}
-                                  className="w-8 h-8 rounded-md object-cover border border-light-on-background"
+                                  className="w-6 h-6 rounded-sm object-cover border border-light-on-background"
                                 />
-                                <div className="max-w-[170px]">
-                                  <div className="font-title text-xs font-bold truncate">{p.name}</div>
-                                  {hasThought && (
-                                    <div className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
-                                      &laquo; {p.thoughtText} &raquo;
-                                    </div>
-                                  )}
-                                </div>
+                                <span className="font-title text-[11px] font-bold truncate max-w-[90px]">
+                                  {p.name.split(/\s+/)[0]}
+                                </span>
                               </button>
-
-                              {hasMusic && (
-                                <button
-                                  type="button"
-                                  aria-label={isPlaying ? "Pause musique" : "Écouter bulle musicale"}
-                                  onClick={() => togglePersonMusic(playKey, p.thoughtMusicPreset)}
-                                  className="w-7 h-7 rounded-sm bg-pop-yellow text-light-on-background border border-light-on-background flex items-center justify-center shrink-0 cursor-pointer"
-                                >
-                                  {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Music className="w-3.5 h-3.5" />}
-                                </button>
-                              )}
                             </div>
                           );
                         })}
@@ -1341,9 +1412,9 @@ export function SalonScreen() {
                                 type="button"
                                 aria-label="Supprimer"
                                 onClick={() => void deleteSalonMessage(activeSalon.id, msg.id)}
-                                className="opacity-0 group-hover:opacity-100 focus:opacity-100 text-light-error cursor-pointer"
+                                className="opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-1 text-light-error cursor-pointer"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             )}
                           </div>
@@ -1423,10 +1494,10 @@ export function SalonScreen() {
               )}
 
               {/* Docked Composer */}
-              <footer className="p-3 border-t-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
+              <footer className="p-2.5 sm:p-3 border-t-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low">
                 {isRecordingVoice ? (
-                  <div className="flex items-center justify-between gap-3 px-4 py-2 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background">
-                    <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background">
+                    <div className="flex items-center gap-2">
                       <span className="font-label text-xs uppercase font-bold tabular-nums">
                         Vocal · {formatTimer(voiceSeconds)}
                       </span>
@@ -1444,27 +1515,27 @@ export function SalonScreen() {
                       <button
                         type="button"
                         onClick={handleCancelVoiceRecording}
-                        className="px-3 py-1 rounded-sm bg-white border border-light-on-background font-label text-xs uppercase cursor-pointer"
+                        className="min-h-[38px] px-3 py-1 rounded-sm bg-white border border-light-on-background font-label text-xs uppercase cursor-pointer"
                       >
                         Annuler
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleSendVoiceNote()}
-                        className="px-3.5 py-1 rounded-sm bg-pop-yellow border border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                        className="min-h-[38px] px-3.5 py-1 rounded-sm bg-pop-yellow border border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
                       >
                         Envoyer
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                     <button
                       type="button"
                       aria-label="Mentionner quelqu'un"
                       title="Mentionner un ami (@)"
                       onClick={() => setShowMentionBar((v) => !v)}
-                      className={`w-10 h-10 rounded-md border-2 flex items-center justify-center shrink-0 cursor-pointer ${
+                      className={`w-10 h-11 sm:h-10 rounded-md border-2 flex items-center justify-center shrink-0 cursor-pointer ${
                         showMentionBar
                           ? "bg-pop-pink text-light-on-background border-light-on-background"
                           : "border-light-on-background dark:border-dark-outline"
@@ -1478,7 +1549,7 @@ export function SalonScreen() {
                       aria-label="Mode grosse bulle de pensée"
                       title="Envoyer en grosse bulle de pensée"
                       onClick={() => setAsThoughtBubble((v) => !v)}
-                      className={`w-10 h-10 rounded-md border-2 flex items-center justify-center shrink-0 cursor-pointer ${
+                      className={`w-10 h-11 sm:h-10 rounded-md border-2 flex items-center justify-center shrink-0 cursor-pointer ${
                         asThoughtBubble
                           ? "bg-pop-yellow text-light-on-background border-light-on-background"
                           : "border-light-on-background dark:border-dark-outline"
@@ -1487,7 +1558,7 @@ export function SalonScreen() {
                       <Cloud className="w-4 h-4" />
                     </button>
 
-                    <div className="flex-1 flex items-center gap-2 px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline">
+                    <div className="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 min-h-[44px] sm:min-h-[40px] rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline">
                       <input
                         type="text"
                         maxLength={FIELD_LIMITS.messageTextMax}
@@ -1497,15 +1568,15 @@ export function SalonScreen() {
                           if (e.key === "Enter") void handleSendText();
                         }}
                         placeholder={
-                          asThoughtBubble ? "Ta pensée en gros (@ pour inviter)..." : "Message (@ pour mentionner)..."
+                          asThoughtBubble ? "Ta pensée (@ pour inviter)..." : "Message..."
                         }
-                        className="flex-1 bg-transparent outline-none text-sm"
+                        className="flex-1 min-w-0 bg-transparent outline-none text-sm"
                       />
                       <button
                         type="button"
                         aria-label="Stickers"
                         onClick={() => setShowStickerDrawer((v) => !v)}
-                        className="p-0.5 text-light-on-surface-variant hover:text-light-primary cursor-pointer"
+                        className="p-1 text-light-on-surface-variant hover:text-light-primary shrink-0 cursor-pointer"
                       >
                         {showStickerDrawer ? <Paperclip className="w-4 h-4" /> : <Smile className="w-5 h-5" />}
                       </button>
@@ -1516,7 +1587,7 @@ export function SalonScreen() {
                         type="button"
                         aria-label="Envoyer"
                         onClick={() => void handleSendText()}
-                        className="w-10 h-10 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background flex items-center justify-center shrink-0 cursor-pointer"
+                        className="w-11 h-11 sm:w-10 sm:h-10 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background flex items-center justify-center shrink-0 cursor-pointer"
                       >
                         <Send className="w-4 h-4" />
                       </button>
@@ -1525,7 +1596,7 @@ export function SalonScreen() {
                         type="button"
                         aria-label="Note vocale"
                         onClick={() => void handleStartVoiceRecording()}
-                        className="w-10 h-10 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background flex items-center justify-center shrink-0 cursor-pointer"
+                        className="w-11 h-11 sm:w-10 sm:h-10 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background flex items-center justify-center shrink-0 cursor-pointer"
                       >
                         <Mic className="w-4 h-4" />
                       </button>
@@ -1543,19 +1614,20 @@ export function SalonScreen() {
         <div
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowNewGroupModal(false)}
         >
           <div
-            className="max-w-md w-full rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-6 pop-shadow flex flex-col gap-4"
+            className="max-w-md w-full rounded-t-2xl sm:rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-4 sm:p-6 pop-shadow flex flex-col gap-4 max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <h2 className="font-headline text-xl font-bold">Nouveau groupe</h2>
               <button
                 type="button"
+                aria-label="Fermer"
                 onClick={() => setShowNewGroupModal(false)}
-                className="w-8 h-8 rounded-md border border-light-on-background flex items-center justify-center cursor-pointer"
+                className="w-11 h-11 sm:w-8 sm:h-8 rounded-md border border-light-on-background flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

@@ -13,6 +13,7 @@ import {
   X
 } from "lucide-react";
 import { useState } from "react";
+import { YoutubeSongPicker } from "../components/YoutubeSongPicker";
 import { ARTWORK_CATALOG, resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import {
@@ -24,6 +25,7 @@ import {
 import { FIELD_LIMITS, type Contact, type PersonBubbleProfile, type UserProfile } from "../types/models";
 import { compressImageFileToDataUrl } from "../utils/device";
 import { MUSIC_PRESETS, type ThoughtMusicPreset } from "../utils/musicPlayer";
+import { toCanonicalYoutubeUrl } from "../utils/youtube";
 
 export function ContactsScreen() {
   const {
@@ -52,6 +54,8 @@ export function ContactsScreen() {
   const [newNote, setNewNote] = useState("");
   const [newThoughtText, setNewThoughtText] = useState("");
   const [newMusicPreset, setNewMusicPreset] = useState<ThoughtMusicPreset>("none");
+  const [newMusicUrl, setNewMusicUrl] = useState("");
+  const [newMusicTitle, setNewMusicTitle] = useState("");
   const [addingContact, setAddingContact] = useState(false);
 
   const [showGroupModal, setShowGroupModal] = useState(false);
@@ -96,6 +100,24 @@ export function ContactsScreen() {
     try {
       const displayName = newName.trim() || newPhone.trim();
       const presetMeta = MUSIC_PRESETS.find((m) => m.id === newMusicPreset);
+      let finalUrl = "";
+      let finalTitle = newMusicTitle.trim();
+
+      if (newMusicPreset === "youtube") {
+        const canonical = toCanonicalYoutubeUrl(newMusicUrl);
+        if (!canonical) {
+          showToast("Choisis une musique YouTube dans la recherche.");
+          setAddingContact(false);
+          return;
+        }
+        finalUrl = canonical;
+        finalTitle = finalTitle || "Son YouTube";
+      } else if (newMusicPreset !== "none") {
+        finalTitle = finalTitle || presetMeta?.defaultTitle || "";
+      } else {
+        finalTitle = "";
+      }
+
       await createContact(user.uid, {
         name: displayName,
         phone: newPhone.trim(),
@@ -105,7 +127,8 @@ export function ContactsScreen() {
         note: newNote.trim(),
         thoughtText: newThoughtText.trim(),
         thoughtMusicPreset: newMusicPreset,
-        thoughtMusicTitle: presetMeta && newMusicPreset !== "none" ? presetMeta.defaultTitle : ""
+        thoughtMusicTitle: finalTitle,
+        thoughtMusicUrl: finalUrl
       });
       setNewName("");
       setNewPhone("");
@@ -113,6 +136,8 @@ export function ContactsScreen() {
       setNewPhotoDataUrl("");
       setNewThoughtText("");
       setNewMusicPreset("none");
+      setNewMusicUrl("");
+      setNewMusicTitle("");
       setShowAddModal(false);
       triggerPopSound("sticker");
       showToast(`${displayName} ajouté !`);
@@ -160,6 +185,7 @@ export function ContactsScreen() {
       thoughtText: c.thoughtText || "",
       thoughtMusicTitle: c.thoughtMusicTitle || "",
       thoughtMusicPreset: c.thoughtMusicPreset || "none",
+      thoughtMusicUrl: c.thoughtMusicUrl || "",
       contactId: c.id,
       salonId: matchedSalon?.id
     };
@@ -182,6 +208,7 @@ export function ContactsScreen() {
       thoughtText: u.thoughtText || "",
       thoughtMusicTitle: u.thoughtMusicTitle || "",
       thoughtMusicPreset: u.thoughtMusicPreset || "none",
+      thoughtMusicUrl: u.thoughtMusicUrl || "",
       salonId: matchedSalon?.id
     };
     triggerPopSound("tap");
@@ -230,8 +257,8 @@ export function ContactsScreen() {
   ).map((s) => JSON.parse(s) as { name: string; avatarKey: string; photoDataUrl?: string });
 
   return (
-    <main className="flex-1 p-5 md:p-8 max-w-6xl w-full mx-auto flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b-2 border-light-on-background dark:border-dark-outline-variant">
+    <main className="flex-1 p-3.5 sm:p-5 md:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5 sm:gap-6">
+      <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3.5 pb-4 border-b-2 border-light-on-background dark:border-dark-outline-variant">
         <div>
           <h1 className="font-headline text-2xl md:text-3xl font-bold">Contacts &amp; Groupes</h1>
           <p className="font-label text-xs uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">
@@ -239,46 +266,46 @@ export function ContactsScreen() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
           <button
             type="button"
             onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-semibold hover:-translate-y-0.5 transition-transform cursor-pointer"
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-semibold hover:-translate-y-0.5 transition-transform cursor-pointer"
           >
-            <UserPlus className="w-4 h-4" />
-            <span>Ajouter un ami</span>
+            <UserPlus className="w-4 h-4 shrink-0" />
+            <span className="truncate">Ajouter un ami</span>
           </button>
           <button
             type="button"
             onClick={() => setShowGroupModal(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-semibold hover:-translate-y-0.5 transition-transform cursor-pointer"
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-semibold hover:-translate-y-0.5 transition-transform cursor-pointer"
           >
-            <Users className="w-4 h-4" />
-            <span>Nouveau groupe</span>
+            <Users className="w-4 h-4 shrink-0" />
+            <span className="truncate">Nouveau groupe</span>
           </button>
         </div>
       </header>
 
       {/* Search & Filter Toolbar */}
       <div className="flex flex-col sm:flex-row gap-3">
-        <label className="flex-1 flex items-center gap-2 px-3.5 py-2.5 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline">
+        <label className="flex-1 flex items-center gap-2 px-3.5 min-h-[44px] rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline">
           <Search className="w-4 h-4 text-light-on-surface-variant shrink-0" />
           <input
             type="search"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Rechercher..."
-            className="w-full bg-transparent outline-none text-sm"
+            className="w-full min-w-0 bg-transparent outline-none text-sm"
           />
         </label>
 
-        <div className="flex items-center gap-1.5">
+        <div className="grid grid-cols-3 sm:flex items-center gap-1.5">
           {(["all", "online", "favorites"] as const).map((m) => (
             <button
               key={m}
               type="button"
               onClick={() => setFilterMode(m)}
-              className={`px-3.5 py-2.5 rounded-md border-2 font-label text-xs uppercase cursor-pointer ${
+              className={`min-h-[44px] px-3 py-2 rounded-md border-2 font-label text-xs uppercase cursor-pointer ${
                 filterMode === m
                   ? "bg-pop-yellow text-light-on-background border-light-on-background font-semibold"
                   : "bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant dark:border-dark-outline-variant"
@@ -314,12 +341,12 @@ export function ContactsScreen() {
           {filteredContacts.map((c: Contact) => (
             <article
               key={c.id}
-              className="rounded-lg p-4 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline pop-shadow-sm flex items-center justify-between gap-3"
+              className="rounded-lg p-3.5 sm:p-4 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background dark:border-dark-outline pop-shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
               <button
                 type="button"
                 onClick={() => openBubbleForContact(c)}
-                className="flex items-center gap-3 min-w-0 text-left flex-1 cursor-pointer group"
+                className="flex items-center gap-3 min-w-0 text-left w-full sm:flex-1 cursor-pointer group"
               >
                 <div className="relative w-12 h-12 shrink-0 rounded-lg overflow-hidden border-2 border-light-on-background">
                   <img
@@ -332,7 +359,7 @@ export function ContactsScreen() {
                   )}
                 </div>
 
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="font-title font-bold text-sm truncate flex items-center gap-1.5">
                     <span className="truncate">{c.name}</span>
                     {c.thoughtMusicPreset && c.thoughtMusicPreset !== "none" && (
@@ -345,18 +372,18 @@ export function ContactsScreen() {
                 </div>
               </button>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center justify-end sm:justify-start gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-light-outline-variant/40">
                 <button
                   type="button"
                   aria-label={c.favorite ? "Retirer des favoris" : "Ajouter aux favoris"}
                   onClick={() => void toggleContactFavorite(c.id, !c.favorite)}
-                  className={`p-1.5 rounded-sm border cursor-pointer ${
+                  className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm border cursor-pointer ${
                     c.favorite
                       ? "bg-pop-yellow text-light-on-background border-light-on-background"
-                      : "border-transparent text-light-on-surface-variant hover:border-light-outline-variant"
+                      : "border-light-outline-variant text-light-on-surface-variant hover:border-light-on-background"
                   }`}
                 >
-                  <Star className="w-3.5 h-3.5" fill={c.favorite ? "currentColor" : "none"} />
+                  <Star className="w-4 h-4" fill={c.favorite ? "currentColor" : "none"} />
                 </button>
 
                 <button
@@ -370,9 +397,9 @@ export function ContactsScreen() {
                       subtitle: c.online ? "En ligne" : "Hors ligne"
                     })
                   }
-                  className="p-1.5 rounded-sm bg-pop-yellow text-light-on-background border border-light-on-background hover:scale-105 transition-transform cursor-pointer"
+                  className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm bg-pop-yellow text-light-on-background border border-light-on-background hover:scale-105 transition-transform cursor-pointer"
                 >
-                  <Phone className="w-3.5 h-3.5" />
+                  <Phone className="w-4 h-4" />
                 </button>
 
                 <button
@@ -386,9 +413,9 @@ export function ContactsScreen() {
                       subtitle: c.online ? "En ligne" : "Hors ligne"
                     })
                   }
-                  className="p-1.5 rounded-sm bg-pop-pink text-light-on-background border border-light-on-background hover:scale-105 transition-transform cursor-pointer"
+                  className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm bg-pop-pink text-light-on-background border border-light-on-background hover:scale-105 transition-transform cursor-pointer"
                 >
-                  <Video className="w-3.5 h-3.5" />
+                  <Video className="w-4 h-4" />
                 </button>
 
                 <button
@@ -400,7 +427,7 @@ export function ContactsScreen() {
                       c.online ? "En ligne" : "Hors ligne"
                     )
                   }
-                  className="px-2.5 py-1.5 rounded-sm bg-light-secondary-container text-light-on-background border border-light-on-background font-label text-[11px] uppercase font-semibold hover:bg-pop-yellow cursor-pointer"
+                  className="flex-1 sm:flex-none min-h-[38px] px-3 py-1.5 rounded-sm bg-light-secondary-container text-light-on-background border border-light-on-background font-label text-[11px] uppercase font-semibold hover:bg-pop-yellow cursor-pointer"
                 >
                   Discuter
                 </button>
@@ -409,9 +436,9 @@ export function ContactsScreen() {
                   type="button"
                   aria-label="Supprimer ce contact"
                   onClick={() => void removeContact(c.id)}
-                  className="p-1.5 rounded-sm text-light-error hover:bg-light-error-container cursor-pointer"
+                  className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm text-light-error hover:bg-light-error-container cursor-pointer"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
+                  <Trash2 className="w-4 h-4" />
                 </button>
               </div>
             </article>
@@ -455,19 +482,20 @@ export function ContactsScreen() {
           role="dialog"
           aria-modal="true"
           aria-label="Ajouter un contact"
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowAddModal(false)}
         >
           <div
-            className="max-w-md w-full rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-6 pop-shadow flex flex-col gap-4 max-h-[90vh] overflow-y-auto"
+            className="max-w-md w-full rounded-t-2xl sm:rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-4 sm:p-6 pop-shadow flex flex-col gap-4 max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <h2 className="font-headline text-xl font-bold">Ajouter un ami</h2>
               <button
                 type="button"
+                aria-label="Fermer"
                 onClick={() => setShowAddModal(false)}
-                className="w-8 h-8 rounded-md border border-light-on-background flex items-center justify-center cursor-pointer"
+                className="w-11 h-11 sm:w-8 sm:h-8 rounded-md border border-light-on-background flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -555,6 +583,22 @@ export function ContactsScreen() {
               ))}
             </div>
 
+            {newMusicPreset === "youtube" && (
+              <YoutubeSongPicker
+                selectedUrl={newMusicUrl}
+                selectedTitle={newMusicTitle}
+                onSelectTrack={(track) => {
+                  setNewMusicPreset("youtube");
+                  setNewMusicUrl(track.watchUrl);
+                  setNewMusicTitle(track.title);
+                }}
+                onClearTrack={() => {
+                  setNewMusicUrl("");
+                  setNewMusicTitle("");
+                }}
+              />
+            )}
+
             <div className="flex items-center gap-2 overflow-x-auto pt-1">
               {ARTWORK_CATALOG.slice(0, 7).map((item) => (
                 <button
@@ -593,19 +637,20 @@ export function ContactsScreen() {
           role="dialog"
           aria-modal="true"
           aria-label="Créer un groupe"
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setShowGroupModal(false)}
         >
           <div
-            className="max-w-md w-full rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-6 pop-shadow flex flex-col gap-4"
+            className="max-w-md w-full rounded-t-2xl sm:rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-4 sm:p-6 pop-shadow flex flex-col gap-4 max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <h2 className="font-headline text-xl font-bold">Nouveau groupe</h2>
               <button
                 type="button"
+                aria-label="Fermer"
                 onClick={() => setShowGroupModal(false)}
-                className="w-8 h-8 rounded-md border border-light-on-background flex items-center justify-center cursor-pointer"
+                className="w-11 h-11 sm:w-8 sm:h-8 rounded-md border border-light-on-background flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

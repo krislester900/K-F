@@ -1,4 +1,4 @@
-export type ThoughtMusicPreset = "none" | "lofi" | "pop" | "night" | "funk";
+export type ThoughtMusicPreset = "none" | "lofi" | "pop" | "night" | "funk" | "youtube";
 
 export interface MusicPresetMeta {
   id: ThoughtMusicPreset;
@@ -11,6 +11,14 @@ export interface MusicPresetMeta {
 
 export const MUSIC_PRESETS: MusicPresetMeta[] = [
   { id: "none", label: "Aucune", defaultTitle: "", bpm: 0, notes: [], wave: "sine" },
+  {
+    id: "youtube",
+    label: "YouTube URL",
+    defaultTitle: "Son YouTube",
+    bpm: 0,
+    notes: [],
+    wave: "sine"
+  },
   {
     id: "lofi",
     label: "Lofi Matcha",

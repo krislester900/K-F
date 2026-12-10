@@ -26,6 +26,7 @@ import {
   type UserProfile
 } from "../types/models";
 import type { ThoughtMusicPreset } from "../utils/musicPlayer";
+import { toCanonicalYoutubeUrl } from "../utils/youtube";
 
 function clampStr(val: string, maxLen: number): string {
   return val.trim().slice(0, maxLen);
@@ -67,6 +68,7 @@ export async function ensureUserDocuments(user: User): Promise<{
       thoughtText: "",
       thoughtMusicTitle: "",
       thoughtMusicPreset: "none" as ThoughtMusicPreset,
+      thoughtMusicUrl: "",
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     };
@@ -129,11 +131,16 @@ export async function updateUserProfileAndPhone(
     thoughtText: string;
     thoughtMusicTitle: string;
     thoughtMusicPreset: ThoughtMusicPreset;
+    thoughtMusicUrl?: string;
     phone: string;
   }
 ): Promise<void> {
   const userRef = doc(db, "users", uid);
   const settingsRef = doc(db, "users", uid, "private", "settings");
+  const cleanUrl =
+    updates.thoughtMusicPreset === "youtube"
+      ? toCanonicalYoutubeUrl(updates.thoughtMusicUrl || "").slice(0, FIELD_LIMITS.thoughtMusicUrlMax)
+      : "";
 
   try {
     await updateDoc(userRef, {
@@ -147,6 +154,7 @@ export async function updateUserProfileAndPhone(
       thoughtText: clampStr(updates.thoughtText, FIELD_LIMITS.thoughtTextMax),
       thoughtMusicTitle: clampStr(updates.thoughtMusicTitle, FIELD_LIMITS.thoughtMusicTitleMax),
       thoughtMusicPreset: updates.thoughtMusicPreset,
+      thoughtMusicUrl: cleanUrl,
       updatedAt: serverTimestamp()
     });
   } catch (error) {
@@ -170,13 +178,19 @@ export async function updateMyThoughtBubble(
     thoughtText: string;
     thoughtMusicTitle: string;
     thoughtMusicPreset: ThoughtMusicPreset;
+    thoughtMusicUrl?: string;
   }
 ): Promise<void> {
   const userRef = doc(db, "users", uid);
+  const cleanUrl =
+    updates.thoughtMusicPreset === "youtube"
+      ? toCanonicalYoutubeUrl(updates.thoughtMusicUrl || "").slice(0, FIELD_LIMITS.thoughtMusicUrlMax)
+      : "";
   const payload: Record<string, unknown> = {
     thoughtText: clampStr(updates.thoughtText, FIELD_LIMITS.thoughtTextMax),
     thoughtMusicTitle: clampStr(updates.thoughtMusicTitle, FIELD_LIMITS.thoughtMusicTitleMax),
     thoughtMusicPreset: updates.thoughtMusicPreset,
+    thoughtMusicUrl: cleanUrl,
     updatedAt: serverTimestamp()
   };
   if (updates.moodTag !== undefined) {
@@ -237,12 +251,17 @@ export async function createContact(
     thoughtText?: string;
     thoughtMusicTitle?: string;
     thoughtMusicPreset?: ThoughtMusicPreset;
+    thoughtMusicUrl?: string;
   }
 ): Promise<string> {
   const cleanPhone = clampStr(input.phone, FIELD_LIMITS.phoneMax);
   if (cleanPhone.length < 3) {
     throw new Error("Indique un numéro ou identifiant d'au moins 3 caractères.");
   }
+  const cleanUrl =
+    input.thoughtMusicPreset === "youtube"
+      ? toCanonicalYoutubeUrl(input.thoughtMusicUrl || "").slice(0, FIELD_LIMITS.thoughtMusicUrlMax)
+      : "";
   try {
     const ref = await addDoc(collection(db, "contacts"), {
       ownerId: uid,
@@ -256,6 +275,7 @@ export async function createContact(
       thoughtText: clampStr(input.thoughtText || "", FIELD_LIMITS.thoughtTextMax),
       thoughtMusicTitle: clampStr(input.thoughtMusicTitle || "", FIELD_LIMITS.thoughtMusicTitleMax),
       thoughtMusicPreset: input.thoughtMusicPreset || "none",
+      thoughtMusicUrl: cleanUrl,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
@@ -271,6 +291,7 @@ export async function updateContactThought(
     thoughtText?: string;
     thoughtMusicTitle?: string;
     thoughtMusicPreset?: ThoughtMusicPreset;
+    thoughtMusicUrl?: string;
     photoDataUrl?: string;
     note?: string;
   }
@@ -279,6 +300,12 @@ export async function updateContactThought(
   if (updates.thoughtText !== undefined) clean.thoughtText = clampStr(updates.thoughtText, FIELD_LIMITS.thoughtTextMax);
   if (updates.thoughtMusicTitle !== undefined) clean.thoughtMusicTitle = clampStr(updates.thoughtMusicTitle, FIELD_LIMITS.thoughtMusicTitleMax);
   if (updates.thoughtMusicPreset !== undefined) clean.thoughtMusicPreset = updates.thoughtMusicPreset;
+  if (updates.thoughtMusicUrl !== undefined) {
+    clean.thoughtMusicUrl =
+      updates.thoughtMusicPreset === "youtube" || updates.thoughtMusicPreset === undefined
+        ? toCanonicalYoutubeUrl(updates.thoughtMusicUrl).slice(0, FIELD_LIMITS.thoughtMusicUrlMax)
+        : "";
+  }
   if (updates.photoDataUrl !== undefined) clean.photoDataUrl = updates.photoDataUrl.slice(0, 35000);
   if (updates.note !== undefined) clean.note = clampStr(updates.note, FIELD_LIMITS.contactNoteMax);
 

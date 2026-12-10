@@ -26,8 +26,9 @@
         "thoughtMusicTitle": { "type": "string", "minLength": 0, "maxLength": 60 },
         "thoughtMusicPreset": {
           "type": "string",
-          "enum": ["none", "lofi", "pop", "night", "funk"]
+          "enum": ["none", "lofi", "pop", "night", "funk", "youtube"]
         },
+        "thoughtMusicUrl": { "type": "string", "minLength": 0, "maxLength": 200 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -99,8 +100,9 @@
         "thoughtMusicTitle": { "type": "string", "minLength": 0, "maxLength": 60 },
         "thoughtMusicPreset": {
           "type": "string",
-          "enum": ["none", "lofi", "pop", "night", "funk"]
+          "enum": ["none", "lofi", "pop", "night", "funk", "youtube"]
         },
+        "thoughtMusicUrl": { "type": "string", "minLength": 0, "maxLength": 200 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
