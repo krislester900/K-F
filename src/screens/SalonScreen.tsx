@@ -122,6 +122,7 @@ export function SalonScreen() {
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const activeSalon = salons.find((s) => s.id === activeSalonId) || salons[0] || null;
+  const peekSalon = useMemo(() => salons.find((s) => s.id === peekSalonId) || null, [salons, peekSalonId]);
 
   useEffect(() => {
     const unsub = subscribeVoicePlayback((id) => setPlayingVoiceId(id));
@@ -977,7 +978,6 @@ export function SalonScreen() {
             ) : (
               filteredSalons.map((s) => {
                 const selected = activeSalon?.id === s.id;
-                const peeking = peekSalonId === s.id;
                 return (
                   <div key={s.id} className="relative">
                     <button
@@ -1024,52 +1024,7 @@ export function SalonScreen() {
                       </div>
                     </button>
 
-                    {peeking && (
-                      <div className="absolute left-2 right-2 top-[calc(100%+6px)] z-30 rounded-lg border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-2.5 pop-shadow-sm modal-sheet-in">
-                        <div className="flex items-center justify-between gap-2 mb-2">
-                          <div className="min-w-0">
-                            <p className="font-label text-[10px] uppercase text-light-primary dark:text-dark-primary font-bold">Aperçu rapide</p>
-                            <p className="font-title text-xs font-bold truncate">{s.name}</p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={closePeek}
-                            className="w-7 h-7 rounded-sm border border-light-on-background/50 flex items-center justify-center cursor-pointer"
-                            aria-label="Fermer l'aperçu"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
 
-                        <div className="max-h-40 overflow-y-auto flex flex-col gap-1.5 pr-1">
-                          {peekLoading ? (
-                            <p className="font-body text-[11px] text-light-on-surface-variant">Chargement...</p>
-                          ) : peekMessages.length === 0 ? (
-                            <p className="font-body text-[11px] text-light-on-surface-variant">Aucun message pour le moment.</p>
-                          ) : (
-                            peekMessages.map((m) => (
-                              <div key={m.id} className="rounded-md border border-light-outline-variant/70 bg-light-surface-container-low dark:bg-dark-surface-container px-2 py-1.5">
-                                <p className="font-label text-[9px] uppercase text-light-on-surface-variant truncate">{m.senderName}</p>
-                                <p className="font-body text-[11px] leading-snug line-clamp-2">
-                                  {m.type === "audio" ? "🎤 Note vocale" : m.type === "sticker" ? "🖼️ Sticker" : m.type === "thought" ? `💭 ${m.text}` : m.text || "..."}
-                                </p>
-                              </div>
-                            ))
-                          )}
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            closePeek();
-                            handleSelectSalon(s.id);
-                          }}
-                          className="mt-2 w-full min-h-[34px] px-2 py-1.5 rounded-md bg-pop-yellow text-light-on-background border border-light-on-background font-label text-[10px] uppercase font-bold cursor-pointer"
-                        >
-                          Ouvrir la conversation
-                        </button>
-                      </div>
-                    )}
                   </div>
                 );
               })
@@ -1735,6 +1690,92 @@ export function SalonScreen() {
           )}
         </main>
       </div>
+
+      {/* Conversation Peek Preview (long press on salon) */}
+      {peekSalon && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Aperçu de ${peekSalon.name}`}
+          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 persona-backdrop-in"
+          onClick={closePeek}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low pop-shadow overflow-hidden modal-sheet-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-pop-yellow text-light-on-background border-b-2 border-light-on-background flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={resolveAvatarSrc(peekSalon.avatarKey, peekSalon.photoDataUrl)}
+                  alt={peekSalon.name}
+                  className="w-11 h-11 rounded-md object-cover border-2 border-light-on-background bg-white shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="font-label text-[10px] uppercase font-bold opacity-80">Aperçu conversation</p>
+                  <h3 className="font-headline text-base sm:text-lg font-bold truncate">{peekSalon.name}</h3>
+                  <p className="font-body text-[11px] truncate opacity-80">{peekSalon.statusText || "Salon"}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Fermer l'aperçu"
+                onClick={closePeek}
+                className="w-10 h-10 rounded-md border-2 border-light-on-background bg-light-surface-container-lowest flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 sm:p-4 max-h-[55dvh] overflow-y-auto flex flex-col gap-2.5 bg-light-background dark:bg-dark-background">
+              {peekLoading ? (
+                <div className="p-6 text-center font-body text-sm text-light-on-surface-variant">Chargement des messages...</div>
+              ) : peekMessages.length === 0 ? (
+                <div className="p-6 text-center rounded-lg border-2 border-dashed border-light-outline-variant">
+                  <p className="font-body text-sm text-light-on-surface-variant">Aucun message récent pour le moment.</p>
+                </div>
+              ) : (
+                peekMessages.map((m) => {
+                  const mine = m.senderName === (profile?.displayName || "");
+                  return (
+                    <div key={m.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                      <div className={`max-w-[85%] rounded-xl px-3 py-2 border-2 border-light-on-background dark:border-dark-outline ${
+                        mine
+                          ? "bg-pop-pink text-light-on-background rounded-br-sm"
+                          : "bg-light-surface-container-lowest dark:bg-dark-surface-container-low rounded-bl-sm"
+                      }`}>
+                        <p className={`font-label text-[9px] uppercase mb-0.5 ${mine ? "text-light-on-background/75" : "text-light-primary dark:text-dark-primary"}`}>
+                          {mine ? "Moi" : m.senderName}
+                        </p>
+                        <p className="font-body text-sm leading-snug whitespace-pre-wrap break-words">
+                          {m.type === "audio" ? "🎤 Note vocale" : m.type === "sticker" ? `🖼️ Sticker ${m.text ? `· ${m.text}` : ""}` : m.type === "thought" ? `💭 ${m.text}` : m.text || "..."}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="p-3 border-t-2 border-light-on-background/15 dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-between gap-2">
+              <p className="font-label text-[10px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                Maintenir un salon pour voir l&apos;aperçu
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = peekSalon.id;
+                  closePeek();
+                  handleSelectSalon(id);
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-[11px] uppercase font-bold cursor-pointer"
+              >
+                Ouvrir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Create Group Modal */}
       {showNewGroupModal && (
