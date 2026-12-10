@@ -13,7 +13,6 @@ import {
   X
 } from "lucide-react";
 import { useState } from "react";
-import { YoutubeSongPicker } from "../components/YoutubeSongPicker";
 import { ARTWORK_CATALOG, resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import {
@@ -24,8 +23,6 @@ import {
 } from "../services/firestoreService";
 import { FIELD_LIMITS, type Contact, type PersonBubbleProfile, type UserProfile } from "../types/models";
 import { compressImageFileToDataUrl } from "../utils/device";
-import { MUSIC_PRESETS, type ThoughtMusicPreset } from "../utils/musicPlayer";
-import { toCanonicalYoutubeUrl } from "../utils/youtube";
 
 export function ContactsScreen() {
   const {
@@ -47,16 +44,8 @@ export function ContactsScreen() {
 
   // Modal states (keeps main directory airy & uncluttered)
   const [showAddModal, setShowAddModal] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newPhone, setNewPhone] = useState("");
-  const [newAvatarKey, setNewAvatarKey] = useState("kris-mascot");
-  const [newPhotoDataUrl, setNewPhotoDataUrl] = useState("");
-  const [newNote, setNewNote] = useState("");
-  const [newThoughtText, setNewThoughtText] = useState("");
-  const [newMusicPreset, setNewMusicPreset] = useState<ThoughtMusicPreset>("none");
-  const [newMusicUrl, setNewMusicUrl] = useState("");
-  const [newMusicTitle, setNewMusicTitle] = useState("");
-  const [addingContact, setAddingContact] = useState(false);
+  const [addSearch, setAddSearch] = useState("");
+  const [addingUserId, setAddingUserId] = useState<string | null>(null);
 
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [groupName, setGroupName] = useState("");
@@ -80,70 +69,43 @@ export function ContactsScreen() {
 
   const otherCommunityUsers = communityUsers.filter((u) => u.uid !== user?.uid);
 
-  const handlePhotoUpload = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      const dataUrl = await compressImageFileToDataUrl(file);
-      setNewPhotoDataUrl(dataUrl);
-      triggerPopSound("tap");
-    } catch {
-      showToast("Impossible de lire cette image.");
-    }
-  };
+  const availableGoogleUsers = otherCommunityUsers.filter((u) => {
+    const q = addSearch.trim().toLowerCase();
+    const alreadyAdded = contacts.some((c) => c.name.toLowerCase() === u.displayName.toLowerCase());
+    if (alreadyAdded) return false;
+    if (!q) return true;
+    return (
+      u.displayName.toLowerCase().includes(q) ||
+      (u.handle || "").toLowerCase().includes(q) ||
+      (u.moodTag || "").toLowerCase().includes(q)
+    );
+  });
 
-  const handleAddContact = async () => {
-    if (!user || addingContact) return;
-    if (newPhone.trim().length < 3) {
-      showToast("Entre un numéro ou identifiant (min. 3 caractères).");
+  const handleAddContactFromUser = async (u: UserProfile) => {
+    if (!user || addingUserId) return;
+    const alreadyAdded = contacts.some((c) => c.name.toLowerCase() === u.displayName.toLowerCase());
+    if (alreadyAdded) {
+      showToast(`${u.displayName} est déjà dans tes contacts.`);
       return;
     }
-    setAddingContact(true);
+    setAddingUserId(u.uid);
     try {
-      const displayName = newName.trim() || newPhone.trim();
-      const presetMeta = MUSIC_PRESETS.find((m) => m.id === newMusicPreset);
-      let finalUrl = "";
-      let finalTitle = newMusicTitle.trim();
-
-      if (newMusicPreset === "youtube") {
-        const canonical = toCanonicalYoutubeUrl(newMusicUrl);
-        if (!canonical) {
-          showToast("Choisis une musique YouTube dans la recherche.");
-          setAddingContact(false);
-          return;
-        }
-        finalUrl = canonical;
-        finalTitle = finalTitle || "Son YouTube";
-      } else if (newMusicPreset !== "none") {
-        finalTitle = finalTitle || presetMeta?.defaultTitle || "";
-      } else {
-        finalTitle = "";
-      }
-
       await createContact(user.uid, {
-        name: displayName,
-        phone: newPhone.trim(),
-        avatarKey: newAvatarKey,
-        photoDataUrl: newPhotoDataUrl,
+        name: u.displayName,
+        phone: (u.handle && u.handle.trim().length >= 3 ? u.handle : `@${u.displayName.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20) || "membre"}`),
+        avatarKey: u.avatarKey || "kris-mascot",
+        photoDataUrl: u.photoDataUrl || "",
         online: true,
-        note: newNote.trim(),
-        thoughtText: newThoughtText.trim(),
-        thoughtMusicPreset: newMusicPreset,
-        thoughtMusicTitle: finalTitle,
-        thoughtMusicUrl: finalUrl
+        note: u.moodTag || "Ajouté depuis Google",
+        thoughtText: u.thoughtText || "",
+        thoughtMusicPreset: u.thoughtMusicPreset || "none",
+        thoughtMusicTitle: u.thoughtMusicTitle || "",
+        thoughtMusicUrl: u.thoughtMusicUrl || ""
       });
-      setNewName("");
-      setNewPhone("");
-      setNewNote("");
-      setNewPhotoDataUrl("");
-      setNewThoughtText("");
-      setNewMusicPreset("none");
-      setNewMusicUrl("");
-      setNewMusicTitle("");
-      setShowAddModal(false);
       triggerPopSound("sticker");
-      showToast(`${displayName} ajouté !`);
+      showToast(`${u.displayName} ajouté à tes amis !`);
     } finally {
-      setAddingContact(false);
+      setAddingUserId(null);
     }
   };
 
@@ -490,21 +452,26 @@ export function ContactsScreen() {
         </section>
       )}
 
-      {/* Modal: Add Friend */}
+      {/* Modal: Add Friend (from Google accounts on the app) */}
       {showAddModal && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Ajouter un contact"
-          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          aria-label="Ajouter un ami"
+          className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 persona-backdrop-in"
           onClick={() => setShowAddModal(false)}
         >
           <div
-            className="max-w-md w-full rounded-t-2xl sm:rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-4 sm:p-6 pop-shadow flex flex-col gap-4 max-h-[90dvh] overflow-y-auto"
+            className="max-w-md w-full rounded-t-2xl sm:rounded-xl border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-lowest dark:bg-dark-surface-container-low p-4 sm:p-6 pop-shadow flex flex-col gap-4 max-h-[90dvh] overflow-y-auto modal-sheet-in"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <h2 className="font-headline text-xl font-bold">Ajouter un ami</h2>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-headline text-xl font-bold">Ajouter un ami</h2>
+                <p className="font-label text-[10px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                  Comptes Google déjà sur l&apos;app
+                </p>
+              </div>
               <button
                 type="button"
                 aria-label="Fermer"
@@ -515,132 +482,62 @@ export function ContactsScreen() {
               </button>
             </div>
 
-            {/* Photo Upload + Preview */}
-            <div className="flex items-center gap-3">
-              <img
-                src={resolveAvatarSrc(newAvatarKey, newPhotoDataUrl)}
-                alt="Aperçu"
-                className="w-14 h-14 rounded-lg object-cover border-2 border-light-on-background shrink-0"
+            <label className="flex items-center gap-2 px-3.5 min-h-[44px] rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background">
+              <Search className="w-4 h-4 text-light-on-surface-variant shrink-0" />
+              <input
+                type="search"
+                value={addSearch}
+                onChange={(e) => setAddSearch(e.target.value)}
+                placeholder="Rechercher un pseudo..."
+                className="w-full min-w-0 bg-transparent outline-none text-sm"
               />
-              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer">
-                <Camera className="w-4 h-4" />
-                <span>Photo de profil</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => void handlePhotoUpload(e.target.files?.[0])}
-                />
-              </label>
-              {newPhotoDataUrl && (
-                <button
-                  type="button"
-                  onClick={() => setNewPhotoDataUrl("")}
-                  className="text-xs font-label uppercase text-light-error cursor-pointer"
-                >
-                  Retirer
-                </button>
+            </label>
+
+            <div className="flex flex-col gap-2 max-h-[50dvh] overflow-y-auto pr-1">
+              {availableGoogleUsers.length === 0 ? (
+                <div className="p-4 rounded-lg border-2 border-dashed border-light-outline-variant text-center">
+                  <p className="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                    Aucun nouveau compte à ajouter pour le moment.
+                  </p>
+                </div>
+              ) : (
+                availableGoogleUsers.map((u) => (
+                  <div
+                    key={u.uid}
+                    className="p-2.5 rounded-lg border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-low dark:bg-dark-surface-container flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <img
+                        src={resolveAvatarSrc(u.avatarKey, u.photoDataUrl)}
+                        alt={u.displayName}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-10 h-10 rounded-md object-cover border-2 border-light-on-background shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <p className="font-title text-sm font-bold truncate">{u.displayName}</p>
+                        <p className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                          {u.handle || "@membre"} {u.moodTag ? `· ${u.moodTag}` : ""}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={addingUserId === u.uid}
+                      onClick={() => void handleAddContactFromUser(u)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-[11px] uppercase font-bold disabled:opacity-60 cursor-pointer shrink-0"
+                    >
+                      {addingUserId === u.uid ? "..." : "Ajouter"}
+                    </button>
+                  </div>
+                ))
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input
-                type="text"
-                maxLength={FIELD_LIMITS.contactNameMax}
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder="Prénom ou pseudo"
-                className="px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
-              />
-              <input
-                type="text"
-                maxLength={FIELD_LIMITS.phoneMax}
-                value={newPhone}
-                onChange={(e) => setNewPhone(e.target.value)}
-                placeholder="Numéro ou @handle *"
-                className="px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
-              />
-            </div>
-
-            <input
-              type="text"
-              maxLength={FIELD_LIMITS.contactNoteMax}
-              value={newNote}
-              onChange={(e) => setNewNote(e.target.value)}
-              placeholder="Statut ou note courte (optionnel)"
-              className="w-full px-3.5 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
-            />
-
-            <input
-              type="text"
-              maxLength={FIELD_LIMITS.thoughtTextMax}
-              value={newThoughtText}
-              onChange={(e) => setNewThoughtText(e.target.value)}
-              placeholder="Bulle de pensée (optionnel)"
-              className="w-full px-3.5 py-2 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
-            />
-
-            <div className="flex flex-wrap gap-1.5">
-              {MUSIC_PRESETS.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setNewMusicPreset(m.id)}
-                  className={`px-2.5 py-1 rounded-sm border text-[11px] font-label cursor-pointer ${
-                    newMusicPreset === m.id
-                      ? "bg-pop-yellow text-light-on-background border-light-on-background font-bold"
-                      : "border-light-outline-variant"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-
-            {newMusicPreset === "youtube" && (
-              <YoutubeSongPicker
-                selectedUrl={newMusicUrl}
-                selectedTitle={newMusicTitle}
-                onSelectTrack={(track) => {
-                  setNewMusicPreset("youtube");
-                  setNewMusicUrl(track.watchUrl);
-                  setNewMusicTitle(track.title);
-                }}
-                onClearTrack={() => {
-                  setNewMusicUrl("");
-                  setNewMusicTitle("");
-                }}
-              />
-            )}
-
-            <div className="flex items-center gap-2 overflow-x-auto pt-1">
-              {ARTWORK_CATALOG.slice(0, 7).map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => {
-                    setNewAvatarKey(item.key);
-                    setNewPhotoDataUrl("");
-                  }}
-                  className={`w-9 h-9 rounded-sm overflow-hidden border-2 shrink-0 cursor-pointer ${
-                    newAvatarKey === item.key && !newPhotoDataUrl
-                      ? "border-light-primary ring-2 ring-pop-yellow"
-                      : "border-light-on-background/40"
-                  }`}
-                >
-                  <img src={item.src} alt={item.label} className="w-full h-full object-cover" />
-                </button>
-              ))}
-            </div>
-
-            <button
-              type="button"
-              disabled={newPhone.trim().length < 3 || addingContact}
-              onClick={() => void handleAddContact()}
-              className="w-full py-2.5 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-xs uppercase font-bold disabled:opacity-50 cursor-pointer"
-            >
-              {addingContact ? "Ajout..." : "Enregistrer le contact"}
-            </button>
+            <p className="font-body text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">
+              Les amis s&apos;ajoutent depuis les comptes Google connectés à l&apos;app (pas par numéro saisi manuellement).
+            </p>
           </div>
         </div>
       )}
