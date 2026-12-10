@@ -35,30 +35,35 @@ export interface FirestoreErrorInfo {
   };
 }
 
+function redactAuthInfo() {
+  const user = auth.currentUser;
+  if (!user) return { userId: null };
+  // Avoid leaking PII in logs; keep minimal identifiers for debugging.
+  return {
+    userId: user.uid,
+    emailVerified: user.emailVerified ?? null,
+    isAnonymous: user.isAnonymous ?? null,
+    providerCount: user.providerData?.length ?? 0
+  };
+}
+
 export function handleFirestoreError(
   error: unknown,
   operationType: OperationType,
   path: string | null
 ): never {
-  const errInfo: FirestoreErrorInfo = {
+  const errInfo = {
     error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email
-        })) || []
-    },
+    authInfo: redactAuthInfo(),
     operationType,
     path
   };
   console.error("Firestore Error:", JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const safeMessage =
+    error instanceof Error && /permission|insufficient|unauth/i.test(error.message)
+      ? "Accès refusé ou session expirée. Réessaie après reconnexion."
+      : "Une erreur est survenue. Réessaie.";
+  throw new Error(safeMessage);
 }
 
 export async function testConnection(): Promise<void> {
