@@ -288,6 +288,99 @@
   will-change: transform, opacity, filter;
 }
 
+@keyframes loaderLetterIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) rotate(-8deg) scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) rotate(3deg) scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes loaderItemIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.65) rotate(var(--loader-rot, -3deg));
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -2px, 0) scale(1.06) rotate(var(--loader-rot, -3deg));
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotate(var(--loader-rot, -3deg));
+  }
+}
+
+@keyframes loaderFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-0.5deg);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) rotate(0.5deg);
+  }
+}
+
+@keyframes loaderStripesMove {
+  from {
+    background-position-x: 0;
+  }
+  to {
+    background-position-x: 28px;
+  }
+}
+
+@keyframes loaderReadyPop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.035);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.loader-letter {
+  display: inline-block;
+  animation: loaderLetterIn 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.loader-item-in {
+  animation: loaderItemIn 440ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.loader-float {
+  animation: loaderFloat 3.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.loader-progress-stripes {
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.35) 0,
+    rgba(255, 255, 255, 0.35) 10px,
+    transparent 10px,
+    transparent 20px
+  );
+  background-size: 28px 100%;
+  animation: loaderStripesMove 0.7s linear infinite;
+}
+
+.loader-ready {
+  animation: loaderReadyPop 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 .cv-auto {
   content-visibility: auto;
   contain-intrinsic-size: 1px 140px;
@@ -319,7 +412,12 @@
   .thought-burst,
   .soft-fade-up,
   .modal-sheet-in,
-  .pop-3d-in {
+  .pop-3d-in,
+  .loader-letter,
+  .loader-item-in,
+  .loader-float,
+  .loader-progress-stripes,
+  .loader-ready {
     animation: none !important;
     opacity: 1 !important;
   }
