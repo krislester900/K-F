@@ -28,6 +28,23 @@ import {
   X
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  addDoc,
+  collection,
+  collectionGroup,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  type Unsubscribe
+} from "firebase/firestore";
+import { db } from "../firebase";
+import { acquireCallStream, describeCallPermissionError, stopMediaStream } from "../utils/callPermissions";
 import { PersonaOptionsModal, type PersonaOptionItem } from "../components/PersonaOptionsModal";
 import { ARTWORK_CATALOG, resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
@@ -136,11 +153,29 @@ export function SalonScreen() {
     seconds: number;
     hasStream: boolean;
     hasVideoTrack: boolean;
+    callId?: string;
+    phase?: "ringing" | "connecting" | "active";
   } | null>(null);
   const [callMicLevel, setCallMicLevel] = useState(0);
   const callStreamRef = useRef<MediaStream | null>(null);
   const callMeterCleanupRef = useRef<(() => void) | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [incomingCall, setIncomingCall] = useState<{
+    salonId: string;
+    callId: string;
+    callerId: string;
+    mode: "audio" | "video";
+  } | null>(null);
+  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
+  const [startingCall, setStartingCall] = useState(false);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const callCtxRef = useRef<{ salonId: string; callId: string; otherUid: string; isCaller: boolean } | null>(null);
+  const callDocUnsubRef = useRef<Unsubscribe | null>(null);
+  const callCandidatesUnsubRef = useRef<Unsubscribe | null>(null);
+  const pendingCandidatesRef = useRef<RTCIceCandidateInit[]>([]);
+  const endingCallRef = useRef(false);
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const activeSalon = salons.find((s) => s.id === activeSalonId) || salons[0] || null;
@@ -269,6 +304,13 @@ export function SalonScreen() {
       void localVideoRef.current.play().catch(() => {});
     }
   }, [activeCall?.mode, activeCall?.hasStream, activeCall?.hasVideoTrack, activeCall?.camOff]);
+
+  // Attach incoming remote stream to the hidden audio element / remote video.
+  useEffect(() => {
+    if (!remoteStream) return;
+    if (remoteAudioRef.current) remoteAudioRef.current.srcObject = remoteStream;
+    if (remoteVideoRef.current) remoteVideoRef.current.srcObject = remoteStream;
+  }, [remoteStream, activeCall]);
 
   // Cleanup recorder & call stream on unmount
   useEffect(() => {
@@ -500,48 +542,360 @@ export function SalonScreen() {
     }
   };
 
-  const handleStartCall = async (mode: "audio" | "video", customLabel?: string) => {
-    callMeterCleanupRef.current?.();
-    callMeterCleanupRef.current = null;
-    callStreamRef.current?.getTracks().forEach((t) => t.stop());
-    callStreamRef.current = null;
-    playCallTone("ring");
-    setMobileShowChat(true);
-
-    let stream: MediaStream | null = null;
-    if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
+  // --- WebRTC 1-to-1 calling over Firestore signaling ---
+  const cleanupPeerCall = useCallback((opts?: { signalingEnd?: boolean; silent?: boolean }) => {
+    const ctx = callCtxRef.current;
+    callDocUnsubRef.current?.();
+    callDocUnsubRef.current = null;
+    callCandidatesUnsubRef.current?.();
+    callCandidatesUnsubRef.current = null;
+    pendingCandidatesRef.current = [];
+    if (pcRef.current) {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: true,
-          video: mode === "video"
-        });
+        pcRef.current.close();
       } catch {
-        if (mode === "video") {
-          try {
-            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          } catch {
-            stream = null;
+        // already closed
+      }
+      pcRef.current = null;
+    }
+    setRemoteStream(null);
+    if (opts?.signalingEnd && ctx) {
+      endingCallRef.current = true;
+      const callRef = doc(db, "salons", ctx.salonId, "calls", ctx.callId);
+      void (async () => {
+        try {
+          await updateDoc(callRef, { status: "ended", updatedAt: serverTimestamp() });
+        } catch {
+          // doc may already be gone
+        }
+        try {
+          await deleteDoc(callRef);
+        } catch {
+          // best effort cleanup
+        }
+      })();
+    }
+    callCtxRef.current = null;
+  }, []);
+
+  const flushPendingCandidates = useCallback((pc: RTCPeerConnection) => {
+    const pending = pendingCandidatesRef.current;
+    pendingCandidatesRef.current = [];
+    for (const cand of pending) {
+      void pc.addIceCandidate(cand).catch(() => {});
+    }
+  }, []);
+
+  const subscribeCallDoc = useCallback(
+    (salonId: string, callId: string, isCaller: boolean) => {
+      callDocUnsubRef.current?.();
+      const callRef = doc(db, "salons", salonId, "calls", callId);
+      callDocUnsubRef.current = onSnapshot(
+        callRef,
+        (snap) => {
+          const pc = pcRef.current;
+          if (!snap.exists()) {
+            if (!endingCallRef.current && pc) {
+              cleanupPeerCall({ silent: true });
+              stopMediaStream(callStreamRef.current);
+              callStreamRef.current = null;
+              setActiveCall(null);
+              showToast("Appel terminé.");
+            }
+            return;
+          }
+          const data = snap.data() as {
+            status?: string;
+            offer?: RTCSessionDescriptionInit;
+            answer?: RTCSessionDescriptionInit;
+          };
+          if (data.status === "declined") {
+            if (!endingCallRef.current) {
+              endingCallRef.current = true;
+              cleanupPeerCall({ signalingEnd: true });
+              stopMediaStream(callStreamRef.current);
+              callStreamRef.current = null;
+              callMeterCleanupRef.current?.();
+              callMeterCleanupRef.current = null;
+              setActiveCall(null);
+              showToast("Appel refusé.");
+            }
+            return;
+          }
+          if (data.status === "ended") {
+            if (!endingCallRef.current && pc) {
+              cleanupPeerCall({ silent: true });
+              stopMediaStream(callStreamRef.current);
+              callStreamRef.current = null;
+              setActiveCall(null);
+              showToast("Appel terminé.");
+            }
+            return;
+          }
+          if (!pc) return;
+          // Callee: apply (possibly renegotiated) offer and answer it.
+          if (!isCaller && data.offer?.sdp && pc.remoteDescription?.sdp !== data.offer.sdp) {
+            void (async () => {
+              try {
+                await pc.setRemoteDescription(data.offer as RTCSessionDescriptionInit);
+                flushPendingCandidates(pc);
+                const answer = await pc.createAnswer();
+                await pc.setLocalDescription(answer);
+                await updateDoc(callRef, {
+                  answer: { type: answer.type, sdp: answer.sdp },
+                  status: "active",
+                  updatedAt: serverTimestamp()
+                });
+                setActiveCall((prev) => (prev ? { ...prev, phase: "active" } : null));
+              } catch {
+                // remote end will clean up
+              }
+            })();
+            return;
+          }
+          // Caller: apply answer when it changes.
+          if (data.answer?.sdp && pc.remoteDescription?.sdp !== data.answer.sdp) {
+            void pc
+              .setRemoteDescription(data.answer as RTCSessionDescriptionInit)
+              .then(() => {
+                flushPendingCandidates(pc);
+                setActiveCall((prev) => (prev ? { ...prev, phase: "active" } : null));
+              })
+              .catch(() => {});
+          }
+        },
+        () => {
+          // listener errors are non-fatal; staleness/expiry handled by cleanup
+        }
+      );
+    },
+    [cleanupPeerCall, flushPendingCandidates, showToast]
+  );
+
+  const subscribeCandidates = useCallback(
+    (salonId: string, callId: string, otherUid: string) => {
+      callCandidatesUnsubRef.current?.();
+      const q = query(
+        collection(db, "salons", salonId, "calls", callId, "candidates"),
+        where("senderId", "==", otherUid)
+      );
+      callCandidatesUnsubRef.current = onSnapshot(
+        q,
+        (snap) => {
+          const pc = pcRef.current;
+          for (const change of snap.docChanges()) {
+            if (change.type !== "added") continue;
+            const cand = (change.doc.data() as { candidate?: RTCIceCandidateInit }).candidate;
+            if (!cand) continue;
+            if (pc && pc.remoteDescription) {
+              void pc.addIceCandidate(cand).catch(() => {});
+            } else {
+              pendingCandidatesRef.current.push(cand);
+            }
+          }
+        },
+        () => {}
+      );
+    },
+    []
+  );
+
+  const setupPeerConnection = useCallback(
+    (stream: MediaStream, salonId: string, callId: string, otherUid: string, isCaller: boolean) => {
+      const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+      pcRef.current = pc;
+      callCtxRef.current = { salonId, callId, otherUid, isCaller };
+      endingCallRef.current = false;
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      pc.ontrack = (event) => {
+        if (event.streams[0]) setRemoteStream(event.streams[0]);
+      };
+      pc.onicecandidate = (event) => {
+        if (!event.candidate) return;
+        void addDoc(collection(db, "salons", salonId, "calls", callId, "candidates"), {
+          candidate: JSON.parse(JSON.stringify(event.candidate.toJSON())) as RTCIceCandidateInit,
+          senderId: user?.uid || "",
+          createdAt: serverTimestamp()
+        }).catch(() => {});
+      };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+          // ICE disconnected may recover; failed is terminal for this call.
+          if (pc.connectionState === "failed") {
+            cleanupPeerCall({ signalingEnd: true });
+            stopMediaStream(callStreamRef.current);
+            callStreamRef.current = null;
+            setActiveCall(null);
+            showToast("Appel interrompu (connexion).");
           }
         }
+      };
+      subscribeCallDoc(salonId, callId, isCaller);
+      subscribeCandidates(salonId, callId, otherUid);
+      return pc;
+    },
+    [cleanupPeerCall, subscribeCallDoc, subscribeCandidates, showToast, user?.uid]
+  );
+
+  const handleStartCall = async (mode: "audio" | "video", customLabel?: string) => {
+    if (startingCall || activeCall) return;
+    setStartingCall(true);
+    setMobileShowChat(true);
+    try {
+      // 1) Ask the phone/browser for mic (and camera for video) FIRST.
+      //    On Android this triggers the system permission dialog. If the
+      //    microphone is refused, do not start a fake call.
+      const perm = await acquireCallStream(mode);
+      if (!perm.stream || !perm.audioGranted) {
+        showToast(perm.error || "Permission micro refusée : appel annulé.");
+        return;
       }
+      const effectiveMode: "audio" | "video" = perm.videoGranted ? mode : "audio";
+      if (perm.error) showToast(perm.error);
+
+      callMeterCleanupRef.current?.();
+      callMeterCleanupRef.current = null;
+      stopMediaStream(callStreamRef.current);
+      callStreamRef.current = perm.stream;
+      attachCallMicMeter(perm.stream);
+      const hasVideoTrack = perm.stream.getVideoTracks().length > 0;
+
+      const salonForCall = activeSalon;
+      const otherUid = salonForCall ? getSalonOtherUid(salonForCall) : null;
+
+      setActiveCall({
+        mode: effectiveMode,
+        label: customLabel,
+        muted: false,
+        camOff: effectiveMode !== "video" || !hasVideoTrack,
+        seconds: 0,
+        hasStream: true,
+        hasVideoTrack,
+        phase: otherUid ? "ringing" : "active"
+      });
+
+      // 2) Real 1-to-1 call when there is another participant.
+      if (salonForCall && otherUid && user) {
+        try {
+          playCallTone("ring");
+          const callRef = doc(collection(db, "salons", salonForCall.id, "calls"));
+          const pc = setupPeerConnection(perm.stream, salonForCall.id, callRef.id, otherUid, true);
+          await setDoc(callRef, {
+            callerId: user.uid,
+            calleeId: otherUid,
+            mode: effectiveMode,
+            status: "ringing",
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          await updateDoc(callRef, {
+            offer: { type: offer.type, sdp: offer.sdp },
+            updatedAt: serverTimestamp()
+          });
+          setActiveCall((prev) => (prev ? { ...prev, callId: callRef.id } : null));
+        } catch {
+          cleanupPeerCall({ silent: true });
+          stopMediaStream(callStreamRef.current);
+          callStreamRef.current = null;
+          (callMeterCleanupRef.current as (() => void) | null)?.();
+          callMeterCleanupRef.current = null;
+          setActiveCall(null);
+          showToast("Impossible de lancer l'appel. Réessaie.");
+        }
+        return;
+      }
+
+      // Personal space / group / no resolved other: local preview call only.
+      if (salonForCall?.category === "direct" && !otherUid && customLabel) {
+        showToast("Correspondant introuvable pour cet appel : aperçu local uniquement.");
+      }
+    } finally {
+      setStartingCall(false);
     }
-    callStreamRef.current = stream;
-    attachCallMicMeter(stream);
-    const hasVideoTrack = Boolean(stream && stream.getVideoTracks().length > 0);
-    setActiveCall({
-      mode,
-      label: customLabel,
-      muted: false,
-      camOff: mode !== "video",
-      seconds: 0,
-      hasStream: Boolean(stream),
-      hasVideoTrack
-    });
-    if (!stream) {
-      showToast("Appel actif en mode local (autorise micro/caméra si besoin).");
-    } else if (mode === "video" && !hasVideoTrack) {
-      showToast("Appel lancé en audio — caméra indisponible.");
+  };
+
+  const handleAcceptIncomingCall = async () => {
+    if (!incomingCall || !user) return;
+    const { salonId, callId, callerId, mode } = incomingCall;
+    setStartingCall(true);
+    try {
+      const perm = await acquireCallStream(mode);
+      if (!perm.stream || !perm.audioGranted) {
+        showToast(perm.error || "Permission micro refusée : appel annulé.");
+        return;
+      }
+      const effectiveMode: "audio" | "video" = perm.videoGranted ? mode : "audio";
+      if (perm.error) showToast(perm.error);
+      stopMediaStream(callStreamRef.current);
+      callStreamRef.current = perm.stream;
+      attachCallMicMeter(perm.stream);
+      setMobileShowChat(true);
+      setActiveSalonId(salonId);
+      const callRef = doc(db, "salons", salonId, "calls", callId);
+      const snap = await getDoc(callRef);
+      if (!snap.exists()) {
+        showToast("Cet appel a déjà pris fin.");
+        stopMediaStream(perm.stream);
+        callStreamRef.current = null;
+        setActiveCall(null);
+        return;
+      }
+      const pc = setupPeerConnection(perm.stream, salonId, callId, callerId, false);
+      const offer = (snap.data() as { offer?: RTCSessionDescriptionInit }).offer;
+      if (!offer?.sdp) throw new Error("Offre d'appel manquante");
+      await pc.setRemoteDescription(offer);
+      flushPendingCandidates(pc);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await updateDoc(callRef, {
+        answer: { type: answer.type, sdp: answer.sdp },
+        status: "active",
+        updatedAt: serverTimestamp()
+      });
+      const callerName =
+        communityUsers.find((u) => u.uid === callerId)?.displayName ||
+        contacts.find((c) => c.userUid === callerId)?.name ||
+        "Correspondant";
+      setActiveCall({
+        mode: effectiveMode,
+        label: callerName,
+        muted: false,
+        camOff: effectiveMode !== "video" || perm.stream.getVideoTracks().length === 0,
+        seconds: 0,
+        hasStream: true,
+        hasVideoTrack: perm.stream.getVideoTracks().length > 0,
+        callId,
+        phase: "active"
+      });
+      setIncomingCall(null);
+    } catch {
+      cleanupPeerCall({ silent: true });
+      stopMediaStream(callStreamRef.current);
+      callStreamRef.current = null;
+      setActiveCall(null);
+      showToast("Impossible de rejoindre l'appel.");
+    } finally {
+      setStartingCall(false);
     }
+  };
+
+  const handleDeclineIncomingCall = () => {
+    if (!incomingCall) return;
+    const { salonId, callId } = incomingCall;
+    setIncomingCall(null);
+    playCallTone("end");
+    void (async () => {
+      try {
+        await updateDoc(doc(db, "salons", salonId, "calls", callId), {
+          status: "declined",
+          updatedAt: serverTimestamp()
+        });
+      } catch {
+        // caller timeout will clean up
+      }
+    })();
   };
 
   useEffect(() => {
@@ -550,6 +904,48 @@ export function SalonScreen() {
     consumePendingCall();
     void handleStartCall(req.mode, req.label);
   }, [pendingCall, consumePendingCall]);
+
+  // Incoming calls ringing for me (any of my direct salons).
+  useEffect(() => {
+    if (!user) return;
+    const q = query(collectionGroup(db, "calls"), where("calleeId", "==", user.uid));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const now = Date.now();
+        const ringing = snap.docs
+          .map((d) => {
+            const data = d.data() as {
+              callerId?: string;
+              mode?: "audio" | "video";
+              status?: string;
+              createdAt?: { toMillis?: () => number };
+            };
+            const salonId = d.ref.parent.parent?.id || "";
+            return {
+              salonId,
+              callId: d.id,
+              callerId: data.callerId || "",
+              mode: data.mode === "video" ? ("video" as const) : ("audio" as const),
+              status: data.status,
+              createdMs: data.createdAt?.toMillis?.() ?? 0
+            };
+          })
+          .filter(
+            (c) =>
+              c.status === "ringing" &&
+              c.callerId &&
+              c.callerId !== user.uid &&
+              now - c.createdMs < 120_000
+          )[0];
+        setIncomingCall(ringing ? { salonId: ringing.salonId, callId: ringing.callId, callerId: ringing.callerId, mode: ringing.mode } : null);
+      },
+      () => {
+        // signaling listener unavailable (rules/index): outgoing calls still work
+      }
+    );
+    return () => unsub();
+  }, [user?.uid]);
 
   const handleToggleCallMute = () => {
     setActiveCall((prev) => {
@@ -565,26 +961,44 @@ export function SalonScreen() {
   const handleToggleCallCam = async () => {
     if (!activeCall) return;
     if (activeCall.mode === "audio" || !activeCall.hasVideoTrack) {
-      if (typeof navigator !== "undefined" && navigator.mediaDevices?.getUserMedia) {
-        try {
-          const camStream = await navigator.mediaDevices.getUserMedia({ video: true });
-          const track = camStream.getVideoTracks()[0];
-          if (track) {
-            if (!callStreamRef.current) {
-              callStreamRef.current = new MediaStream([track]);
-            } else {
-              callStreamRef.current.addTrack(track);
-            }
-            setActiveCall((prev) =>
-              prev ? { ...prev, mode: "video", camOff: false, hasStream: true, hasVideoTrack: true } : null
-            );
-            return;
-          }
-        } catch {
-          showToast("Caméra non autorisée dans le navigateur.");
-        }
+      // Ask for camera permission explicitly; on failure keep the audio call.
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        showToast("Caméra non disponible sur cet appareil.");
+        return;
       }
-      setActiveCall((prev) => (prev ? { ...prev, mode: "video", camOff: false } : null));
+      try {
+        const camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+        const track = camStream.getVideoTracks()[0];
+        if (!track) {
+          stopMediaStream(camStream);
+          showToast("Aucune caméra détectée.");
+          return;
+        }
+        const existingAudio = callStreamRef.current?.getAudioTracks()[0];
+        const merged = new MediaStream([track]);
+        if (existingAudio) merged.addTrack(existingAudio);
+        callStreamRef.current = merged;
+        const pc = pcRef.current;
+        const ctx = callCtxRef.current;
+        if (pc && ctx) {
+          pc.addTrack(track, merged);
+          try {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            await updateDoc(doc(db, "salons", ctx.salonId, "calls", ctx.callId), {
+              offer: { type: offer.type, sdp: offer.sdp },
+              updatedAt: serverTimestamp()
+            });
+          } catch {
+            // renegotiation failed: local preview still works
+          }
+        }
+        setActiveCall((prev) =>
+          prev ? { ...prev, mode: "video", camOff: false, hasStream: true, hasVideoTrack: true } : null
+        );
+      } catch (error) {
+        showToast(describeCallPermissionError(error));
+      }
       return;
     }
 
@@ -599,9 +1013,11 @@ export function SalonScreen() {
   };
 
   const handleEndCall = () => {
+    endingCallRef.current = true;
+    cleanupPeerCall({ signalingEnd: true });
     callMeterCleanupRef.current?.();
     callMeterCleanupRef.current = null;
-    callStreamRef.current?.getTracks().forEach((t) => t.stop());
+    stopMediaStream(callStreamRef.current);
     callStreamRef.current = null;
     setActiveCall(null);
     setCallMicLevel(0);
@@ -940,7 +1356,15 @@ export function SalonScreen() {
       {activeCall && (
         <div className="px-3 sm:px-4 py-2.5 sm:py-3 bg-pop-pink text-light-on-background border-b-2 border-light-on-background flex flex-wrap items-center justify-between gap-2.5 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-            {activeCall.mode === "video" && activeCall.hasVideoTrack && !activeCall.camOff ? (
+            <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+            {remoteStream && activeCall.mode === "video" ? (
+              <video
+                ref={remoteVideoRef}
+                autoPlay
+                playsInline
+                className="w-24 h-16 sm:w-32 sm:h-20 rounded-md object-cover border-2 border-light-on-background bg-black shrink-0"
+              />
+            ) : activeCall.mode === "video" && activeCall.hasVideoTrack && !activeCall.camOff ? (
               <video
                 ref={localVideoRef}
                 autoPlay
@@ -958,7 +1382,8 @@ export function SalonScreen() {
             <div className="min-w-0">
               <div className="font-title font-bold text-xs sm:text-sm truncate">
                 {activeCall.mode === "video" ? "Appel vidéo" : "Appel audio"}
-                {activeCall.label || activeSalon?.name ? ` · ${activeCall.label || activeSalon?.name}` : ""} ·{" "}
+                {activeCall.label || activeSalon?.name ? ` · ${activeCall.label || activeSalon?.name}` : ""}
+                {activeCall.phase === "ringing" ? " · Sonnerie…" : activeCall.phase === "connecting" ? " · Connexion…" : ""} ·{" "}
                 {formatTimer(activeCall.seconds)}
               </div>
               <div className="flex items-center gap-2 mt-0.5">
@@ -1024,6 +1449,46 @@ export function SalonScreen() {
             >
               <PhoneOff className="w-4 h-4" />
               <span>Fin</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Incoming call banner */}
+      {incomingCall && !activeCall && (
+        <div className="px-3 sm:px-4 py-3 bg-pop-yellow text-light-on-background border-b-2 border-light-on-background flex flex-wrap items-center justify-between gap-2.5 shrink-0 pop-3d-in">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-10 h-10 rounded-full bg-light-surface-container-lowest border-2 border-light-on-background flex items-center justify-center shrink-0">
+              {incomingCall.mode === "video" ? <Video className="w-4 h-4" /> : <Phone className="w-4 h-4" />}
+            </span>
+            <div className="min-w-0">
+              <p className="font-title text-sm font-bold truncate">
+                {communityUsers.find((u) => u.uid === incomingCall.callerId)?.displayName ||
+                  contacts.find((c) => c.userUid === incomingCall.callerId)?.name ||
+                  "Appel entrant"}
+              </p>
+              <p className="font-label text-[10px] uppercase font-bold opacity-80">
+                {incomingCall.mode === "video" ? "Appel vidéo entrant" : "Appel audio entrant"}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDeclineIncomingCall}
+              className="min-h-[40px] px-3.5 py-2 rounded-md bg-light-error text-white border-2 border-light-on-background font-label text-xs uppercase font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <PhoneOff className="w-4 h-4" />
+              Refuser
+            </button>
+            <button
+              type="button"
+              disabled={startingCall}
+              onClick={() => void handleAcceptIncomingCall()}
+              className="min-h-[40px] px-3.5 py-2 rounded-md bg-emerald-500 text-white border-2 border-light-on-background font-label text-xs uppercase font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+            >
+              <Phone className="w-4 h-4" />
+              {startingCall ? "..." : "Accepter"}
             </button>
           </div>
         </div>

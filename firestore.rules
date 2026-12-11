@@ -222,6 +222,21 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidCall(data) {
+      return data.keys().hasOnly([
+        'callerId', 'calleeId', 'mode', 'status', 'offer', 'answer', 'createdAt', 'updatedAt'
+      ])
+      && isValidString(data.callerId, 1, 128)
+      && isValidString(data.calleeId, 1, 128)
+      && data.callerId != data.calleeId
+      && data.mode in ['audio', 'video']
+      && data.status in ['ringing', 'active', 'ended', 'declined']
+      && (!('offer' in data) || (data.offer is map && data.offer.keys().hasOnly(['type', 'sdp']) && isValidString(data.offer.type, 1, 32) && isValidString(data.offer.sdp, 1, 8000)))
+      && (!('answer' in data) || (data.answer is map && data.answer.keys().hasOnly(['type', 'sdp']) && isValidString(data.answer.type, 1, 32) && isValidString(data.answer.sdp, 1, 8000)))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
     function isValidDump(data) {
       return data.keys().hasAll([
         'ownerId', 'authorName', 'authorAvatarKey', 'kind', 'text',
@@ -468,6 +483,62 @@ service cloud.firestore {
               && get(/databases/$(database)/documents/salons/$(salonId)).data.ownerId == request.auth.uid
             )
           );
+      }
+
+      // 1-to-1 call signaling (WebRTC offer/answer + ICE candidates)
+      match /calls/{callId} {
+        allow get: if isValidId(salonId) && isValidId(callId) && isSalonMember(salonId)
+          && request.auth.uid in [resource.data.callerId, resource.data.calleeId];
+        allow list: if isSignedIn()
+          && request.query.limit <= 20
+          && resource.data.calleeId == request.auth.uid;
+        allow create: if isEmailVerified()
+          && isValidId(salonId)
+          && isValidId(callId)
+          && isSalonMember(salonId)
+          && isValidCall(request.resource.data)
+          && request.resource.data.callerId == request.auth.uid
+          && request.resource.data.status == 'ringing'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+        allow update: if isEmailVerified()
+          && isValidId(salonId)
+          && isValidId(callId)
+          && isSalonMember(salonId)
+          && (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.calleeId)
+          && isValidCall(request.resource.data)
+          && request.resource.data.callerId == resource.data.callerId
+          && request.resource.data.calleeId == resource.data.calleeId
+          && request.resource.data.mode == resource.data.mode
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'offer', 'answer', 'status', 'updatedAt'
+          ]);
+        allow delete: if isEmailVerified()
+          && isValidId(salonId)
+          && isValidId(callId)
+          && (request.auth.uid == resource.data.callerId || request.auth.uid == resource.data.calleeId);
+
+        match /candidates/{candidateId} {
+          allow get: if isValidId(salonId) && isValidId(callId) && isSalonMember(salonId)
+            && exists(/databases/$(database)/documents/salons/$(salonId)/calls/$(callId));
+          allow list: if isSignedIn()
+            && request.query.limit <= 100
+            && exists(/databases/$(database)/documents/salons/$(salonId)/calls/$(callId))
+            && isSalonMember(salonId);
+          allow create: if isEmailVerified()
+            && isValidId(salonId)
+            && isValidId(callId)
+            && isSalonMember(salonId)
+            && exists(/databases/$(database)/documents/salons/$(salonId)/calls/$(callId))
+            && request.resource.data.keys().hasAll(['candidate', 'senderId', 'createdAt'])
+            && request.resource.data.keys().hasOnly(['candidate', 'senderId', 'createdAt'])
+            && request.resource.data.senderId == request.auth.uid
+            && request.resource.data.candidate is map
+            && request.resource.data.createdAt == request.time;
+          allow update, delete: if false;
+        }
       }
     }
 
