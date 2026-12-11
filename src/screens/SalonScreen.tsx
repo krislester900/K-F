@@ -879,7 +879,7 @@ export function SalonScreen() {
     const playKey = `person-${person.id}`;
     const isPlaying = playingMusicId === playKey;
     return (
-      <div key={person.id} className="shrink-0 relative min-w-[148px] h-[118px] flex items-end">
+      <div key={person.id} className="shrink-0 relative min-w-[124px] h-[98px] flex items-end">
         <button
           type="button"
           onClick={() => {
@@ -889,7 +889,7 @@ export function SalonScreen() {
           className="flex flex-col items-center gap-1 group cursor-pointer z-10"
         >
           <div
-            className={`w-11 h-11 rounded-xl overflow-hidden border-2 transition-transform group-hover:-translate-y-0.5 ${
+            className={`w-11 h-11 rounded-full overflow-hidden border-2 transition-transform group-hover:-translate-y-0.5 ${
               variant === "self"
                 ? "border-light-primary ring-2 ring-pop-pink"
                 : variant === "chat"
@@ -908,7 +908,7 @@ export function SalonScreen() {
           </span>
         </button>
 
-        <div className="absolute left-[24px] bottom-[10px] z-20 pointer-events-auto">
+        <div className="absolute left-[36px] bottom-[8px] z-20 pointer-events-auto">
           <ComicThoughtCloud
             person={person}
             isPlaying={isPlaying}
@@ -1567,7 +1567,7 @@ export function SalonScreen() {
                           const playKey = `person-${p.id}`;
                           const isPlaying = playingMusicId === playKey;
                           return (
-                            <div key={p.id} className="shrink-0 relative min-w-[146px] h-[106px] flex items-end">
+                            <div key={p.id} className="shrink-0 relative min-w-[124px] h-[88px] flex items-end">
                               <button
                                 type="button"
                                 onClick={() => setSelectedBubblePerson(p)}
@@ -1576,13 +1576,13 @@ export function SalonScreen() {
                                 <img
                                   src={resolveAvatarSrc(p.avatarKey, p.photoDataUrl)}
                                   alt={p.name}
-                                  className="w-6 h-6 rounded-sm object-cover border border-light-on-background"
+                                  className="w-6 h-6 rounded-full object-cover border border-light-on-background"
                                 />
                                 <span className="font-title text-[11px] font-bold truncate max-w-[72px]">
                                   {p.name.split(/\s+/)[0]}
                                 </span>
                               </button>
-                              <div className="absolute left-[38px] bottom-[8px] z-20">
+                              <div className="absolute left-[44px] bottom-[6px] z-20">
                                 <ComicThoughtCloud
                                   person={p}
                                   variant="compact"
