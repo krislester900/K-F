@@ -178,12 +178,14 @@ export function ThoughtBubbleModal() {
     }
     const sharedExisting =
       selectedBubblePerson.userUid &&
-      salons.find(
-        (s) =>
-          s.category === "direct" &&
-          s.memberIds.includes(user.uid) &&
-          s.memberIds.includes(selectedBubblePerson.userUid as string)
-      );
+      salons
+        .filter(
+          (s) =>
+            s.category === "direct" &&
+            s.memberIds.includes(user.uid) &&
+            s.memberIds.includes(selectedBubblePerson.userUid as string)
+        )
+        .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0))[0];
     const existing =
       sharedExisting ||
       salons.find(

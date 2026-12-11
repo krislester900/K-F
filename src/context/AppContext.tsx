@@ -741,12 +741,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
           opts.userUid || communityUsers.find((u) => u.displayName.toLowerCase() === contactName.toLowerCase())?.uid;
         const sharedExisting =
           resolvedUid &&
-          salons.find(
-            (s) =>
-              s.category === "direct" &&
-              s.memberIds.includes(uid) &&
-              s.memberIds.includes(resolvedUid)
-          );
+          salons
+            .filter(
+              (s) =>
+                s.category === "direct" &&
+                s.memberIds.includes(uid) &&
+                s.memberIds.includes(resolvedUid)
+            )
+            .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0))[0];
         const existing =
           sharedExisting ||
           salons.find((s) => s.category === "direct" && s.name.toLowerCase() === contactName.toLowerCase());

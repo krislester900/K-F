@@ -136,12 +136,14 @@ export function ContactsScreen() {
     // so both accounts end up in the same conversation, not parallel copies.
     const sharedExisting =
       resolvedUid &&
-      salons.find(
-        (s) =>
-          s.category === "direct" &&
-          s.memberIds.includes(user.uid) &&
-          s.memberIds.includes(resolvedUid)
-      );
+      salons
+        .filter(
+          (s) =>
+            s.category === "direct" &&
+            s.memberIds.includes(user.uid) &&
+            s.memberIds.includes(resolvedUid)
+        )
+        .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0))[0];
     const existing =
       sharedExisting ||
       salons.find((s) => s.category === "direct" && s.name.toLowerCase() === name.toLowerCase());
