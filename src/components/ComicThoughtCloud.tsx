@@ -39,7 +39,7 @@ export function ComicThoughtCloud({
         type="button"
         onClick={onOpenModal}
         aria-label="Ajouter une pensée et une musique"
-        className="relative w-[82px] h-[79px] select-none cursor-pointer group"
+        className="relative w-[72px] h-[69px] select-none cursor-pointer group"
       >
         <img
           src="/assets/thought-cloud-paper.png"
@@ -47,7 +47,7 @@ export function ComicThoughtCloud({
           aria-hidden="true"
           className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
         />
-        <span className="absolute inset-x-[12%] top-[19%] bottom-[34%] flex items-center justify-center text-center font-label text-[8.5px] font-extrabold text-[#261814] leading-tight group-hover:underline px-1">
+        <span className="absolute inset-x-[12%] top-[19%] bottom-[34%] flex items-center justify-center text-center font-label text-[8px] font-extrabold text-[#261814] leading-tight group-hover:underline px-1">
           + Pensée ♪
         </span>
       </button>
@@ -56,8 +56,8 @@ export function ComicThoughtCloud({
 
   const sizeClass =
     variant === "compact"
-      ? "w-[82px] h-[79px]"
-      : "w-[90px] h-[87px] sm:w-[96px] sm:h-[92px]";
+      ? "w-[72px] h-[69px]"
+      : "w-[78px] h-[75px] sm:w-[84px] sm:h-[81px]";
 
   return (
     <div className={`relative ${sizeClass} select-none`}>
@@ -73,7 +73,7 @@ export function ComicThoughtCloud({
           <button
             type="button"
             onClick={onOpenModal}
-            className="w-full text-center font-body text-[8.5px] leading-[1.12] font-bold text-[#261814] line-clamp-2 break-words cursor-pointer hover:underline"
+            className="w-full text-center font-body text-[8px] leading-[1.12] font-bold text-[#261814] line-clamp-2 break-words cursor-pointer hover:underline"
             title={person.thoughtText}
           >
             {person.thoughtText}
@@ -101,7 +101,7 @@ export function ComicThoughtCloud({
               <Play className="w-2 h-2 shrink-0" fill="currentColor" />
             )}
             <Music className="w-2 h-2 shrink-0" />
-            <span className="truncate max-w-[46px]">{trackLabel}</span>
+            <span className="truncate max-w-[40px]">{trackLabel}</span>
           </button>
         )}
       </div>

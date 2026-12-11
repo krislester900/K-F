@@ -883,7 +883,7 @@ export function SalonScreen() {
     const playKey = `person-${person.id}`;
     const isPlaying = playingMusicId === playKey;
     return (
-      <div key={person.id} className="shrink-0 relative min-w-[124px] h-[98px] flex items-end">
+      <div key={person.id} className="shrink-0 relative min-w-[116px] h-[104px] flex items-end">
         <button
           type="button"
           onClick={() => {
@@ -912,7 +912,7 @@ export function SalonScreen() {
           </span>
         </button>
 
-        <div className="absolute left-[36px] bottom-[8px] z-20 pointer-events-auto">
+        <div className="absolute left-[30px] bottom-[22px] z-20 pointer-events-auto">
           <ComicThoughtCloud
             person={person}
             isPlaying={isPlaying}
@@ -1577,7 +1577,7 @@ export function SalonScreen() {
                           const playKey = `person-${p.id}`;
                           const isPlaying = playingMusicId === playKey;
                           return (
-                            <div key={p.id} className="shrink-0 relative min-w-[124px] h-[88px] flex items-end">
+                            <div key={p.id} className="shrink-0 relative min-w-[116px] h-[96px] flex items-end">
                               <button
                                 type="button"
                                 onClick={() => setSelectedBubblePerson(p)}
@@ -1592,7 +1592,7 @@ export function SalonScreen() {
                                   {p.name.split(/\s+/)[0]}
                                 </span>
                               </button>
-                              <div className="absolute left-[44px] bottom-[6px] z-20">
+                              <div className="absolute left-[36px] bottom-[20px] z-20">
                                 <ComicThoughtCloud
                                   person={p}
                                   variant="compact"
