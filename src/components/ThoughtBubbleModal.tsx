@@ -1,4 +1,4 @@
-import { MessageSquare, Music, Pause, Phone, Play, Sparkles, Video, X } from "lucide-react";
+import { Cloud, MessageSquare, Music, Pause, Phone, Play, SlidersHorizontal, Sparkles, Video, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { resolveAvatarSrc, STATUS_PRESETS } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
@@ -14,6 +14,7 @@ import {
   getYoutubeThumbnailUrl,
   toCanonicalYoutubeUrl
 } from "../utils/youtube";
+import { PersonaOptionsModal, type PersonaOptionItem } from "./PersonaOptionsModal";
 import { YoutubeSongPicker } from "./YoutubeSongPicker";
 
 export function ThoughtBubbleModal() {
@@ -34,7 +35,8 @@ export function ThoughtBubbleModal() {
     triggerPopSound
   } = useApp();
 
-  const [editing, setEditing] = useState(false);
+  const [personaOpen, setPersonaOpen] = useState(false);
+  const [personaPanel, setPersonaPanel] = useState<string | null>(null);
   const [thoughtText, setThoughtText] = useState("");
   const [moodTag, setMoodTag] = useState("Dispo");
   const [musicPreset, setMusicPreset] = useState<ThoughtMusicPreset>("none");
@@ -49,13 +51,14 @@ export function ThoughtBubbleModal() {
       setMusicPreset(selectedBubblePerson.thoughtMusicPreset || "none");
       setMusicTitle(selectedBubblePerson.thoughtMusicTitle || "");
       setMusicUrl(selectedBubblePerson.thoughtMusicUrl || "");
-      setEditing(false);
+      setPersonaOpen(false);
+      setPersonaPanel(null);
     }
   }, [selectedBubblePerson]);
 
   if (!selectedBubblePerson) return null;
 
-  const playKey = `modal-${selectedBubblePerson.id}`;
+  const playKey = `person-${selectedBubblePerson.id}`;
   const isPlaying = playingMusicId === playKey;
   const activePresetMeta = MUSIC_PRESETS.find((m) => m.id === selectedBubblePerson.thoughtMusicPreset);
   const activeVideoId =
@@ -129,12 +132,41 @@ export function ThoughtBubbleModal() {
         });
       }
       triggerPopSound("sticker");
-      setEditing(false);
+      setPersonaOpen(false);
+      setPersonaPanel(null);
       showToast("Bulle de pensée mise à jour !");
     } finally {
       setSaving(false);
     }
   };
+
+  const bubbleOptions: PersonaOptionItem[] = [
+    {
+      id: "pensee",
+      label: "PENSÉE",
+      hint: "Écrire ce que tu as en tête dans la bulle",
+      accentClass: "bg-pop-yellow",
+      icon: Cloud
+    },
+    {
+      id: "musique",
+      label: "MUSIQUE",
+      hint: "Chercher un son YouTube ou choisir une ambiance",
+      accentClass: "bg-pop-pink",
+      icon: Music
+    },
+    ...(selectedBubblePerson.isSelf
+      ? [
+          {
+            id: "statut",
+            label: "STATUT",
+            hint: "Changer ton humeur actuelle",
+            accentClass: "bg-pop-yellow",
+            icon: Sparkles
+          }
+        ]
+      : [])
+  ];
 
   const handleOpenChat = async () => {
     if (!user) return;
@@ -236,99 +268,177 @@ export function ThoughtBubbleModal() {
           </button>
         </div>
 
-        {/* Big Comic Cloud Thought Bubble Display or Editor */}
-        {!editing ? (
-          <div className="relative pt-2">
-            {/* Thought Bubble Cloud Tail Dots */}
-            <div className="flex items-center gap-1.5 ml-6 mb-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-pop-yellow border-2 border-light-on-background" />
-              <span className="w-3.5 h-3.5 rounded-full bg-pop-yellow border-2 border-light-on-background" />
-            </div>
+        {/* Crumpled-Paper Comic Cloud Thought Bubble Display */}
+        <div className="relative w-full max-w-[330px] sm:max-w-[360px] mx-auto aspect-[604/586] select-none">
+          <img
+            src="/assets/thought-cloud-paper.png"
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
+          />
 
-            <div className="relative pt-1.5">
-              {/* Comic cloud lobes on top */}
-              <span
-                aria-hidden="true"
-                className="absolute top-0 left-6 w-8 h-8 rounded-full bg-pop-yellow border-2 border-light-on-background"
-              />
-              <span
-                aria-hidden="true"
-                className="absolute -top-1 left-16 w-10 h-10 rounded-full bg-pop-yellow border-2 border-light-on-background"
-              />
-              <span
-                aria-hidden="true"
-                className="absolute top-0 right-8 w-8 h-8 rounded-full bg-pop-yellow border-2 border-light-on-background"
-              />
+          <div className="absolute inset-x-[12%] top-[18%] bottom-[33%] flex flex-col items-center justify-center gap-2.5 text-center px-2">
+            <p className="font-headline text-sm sm:text-base font-bold leading-snug text-balance break-words line-clamp-3 text-[#261814]">
+              {selectedBubblePerson.thoughtText || "Aucune pensée partagée pour l'instant."}
+            </p>
 
-              <div className="relative z-10 rounded-[26px] p-4 sm:p-5 bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow flex flex-col gap-4">
-                <span
-                  aria-hidden="true"
-                  className="absolute -top-0.5 left-5 right-6 h-3 bg-pop-yellow rounded-full pointer-events-none"
-                />
-                <p className="relative z-10 font-headline text-lg sm:text-2xl font-bold leading-snug text-balance break-words">
-                  {selectedBubblePerson.thoughtText || "Aucune pensée partagée pour l'instant."}
-                </p>
-
-                {selectedBubblePerson.thoughtMusicPreset !== "none" && activePresetMeta && (
-                  <div className="relative z-10 p-3 rounded-xl bg-light-surface-container-lowest border-2 border-light-on-background flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {activeVideoId ? (
-                        <img
-                          src={getYoutubeThumbnailUrl(activeVideoId)}
-                          alt={selectedBubblePerson.thoughtMusicTitle || "YouTube"}
-                          className="w-11 h-9 rounded-md object-cover border-2 border-light-on-background shrink-0"
-                        />
-                      ) : (
-                        <div className="w-9 h-9 rounded-md bg-pop-pink border-2 border-light-on-background flex items-center justify-center shrink-0">
-                          <Music className="w-4 h-4" />
-                        </div>
-                      )}
-                      <div className="min-w-0">
-                        <div className="font-title text-xs font-bold truncate">
-                          {selectedBubblePerson.thoughtMusicTitle || activePresetMeta.defaultTitle}
-                        </div>
-                        <div className="font-label text-[10px] uppercase text-light-on-surface-variant">
-                          {activePresetMeta.id === "youtube"
-                            ? "YouTube Audio"
-                            : `${activePresetMeta.label} · ${activePresetMeta.bpm} BPM`}
-                        </div>
-                      </div>
+            {selectedBubblePerson.thoughtMusicPreset !== "none" && activePresetMeta && (
+              <div className="w-full p-2 rounded-xl bg-white/95 border-2 border-[#261814] flex items-center justify-between gap-2 text-left">
+                <div className="flex items-center gap-2 min-w-0">
+                  {activeVideoId ? (
+                    <img
+                      src={getYoutubeThumbnailUrl(activeVideoId)}
+                      alt={selectedBubblePerson.thoughtMusicTitle || "YouTube"}
+                      className="w-9 h-7 rounded-sm object-cover border border-[#261814] shrink-0"
+                    />
+                  ) : (
+                    <div className="w-8 h-7 rounded-sm bg-pop-pink border border-[#261814] flex items-center justify-center shrink-0">
+                      <Music className="w-3.5 h-3.5 text-[#261814]" />
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        togglePersonMusic(playKey, selectedBubblePerson.thoughtMusicPreset, {
-                          url: selectedBubblePerson.thoughtMusicUrl,
-                          title: selectedBubblePerson.thoughtMusicTitle,
-                          personName: selectedBubblePerson.name
-                        })
-                      }
-                      className="min-h-[40px] px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                    >
-                      {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      <span>{isPlaying ? "Pause" : "Écouter"}</span>
-                    </button>
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-title text-[11px] font-bold text-[#261814] truncate">
+                      {selectedBubblePerson.thoughtMusicTitle || activePresetMeta.defaultTitle}
+                    </div>
+                    <div className="font-label text-[9px] uppercase text-[#5A413A] truncate">
+                      {activePresetMeta.id === "youtube"
+                        ? "YouTube Audio"
+                        : `${activePresetMeta.label} · ${activePresetMeta.bpm} BPM`}
+                    </div>
                   </div>
-                )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    togglePersonMusic(playKey, selectedBubblePerson.thoughtMusicPreset, {
+                      url: selectedBubblePerson.thoughtMusicUrl,
+                      title: selectedBubblePerson.thoughtMusicTitle,
+                      personName: selectedBubblePerson.name
+                    })
+                  }
+                  className="min-h-[34px] px-2.5 py-1 rounded-md bg-[#2EB8B0] text-white border-2 border-[#261814] font-label text-[10px] uppercase font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer hover:brightness-95"
+                >
+                  {isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                  <span>{isPlaying ? "Pause" : "Écouter"}</span>
+                </button>
               </div>
-            </div>
+            )}
           </div>
-        ) : (
-          <div className="flex flex-col gap-3.5 p-3.5 sm:p-4 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline">
-            {selectedBubblePerson.isSelf && (
-              <div className="flex flex-col gap-1.5">
-                <span className="font-label text-xs uppercase">Statut</span>
-                <div className="flex flex-wrap gap-1.5">
+        </div>
+
+        {/* Footer Actions */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-between gap-2.5">
+          {(selectedBubblePerson.isSelf || selectedBubblePerson.contactId) && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerPopSound("tap");
+                setPersonaPanel(null);
+                setPersonaOpen(true);
+              }}
+              className="col-span-2 sm:flex-1 min-h-[44px] py-2.5 px-3.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background pop-shadow-sm font-label text-xs uppercase font-bold inline-flex items-center justify-center gap-1.5 hover:-translate-y-0.5 transition-transform cursor-pointer"
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              <span>{selectedBubblePerson.isSelf ? "Personnaliser ma bulle" : "Options note"}</span>
+            </button>
+          )}
+
+          {profile && (
+            <>
+              <button
+                type="button"
+                aria-label="Appel audio"
+                title="Appel audio"
+                onClick={() => void handleStartDirectCall("audio")}
+                className="min-h-[44px] py-2.5 px-3 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Phone className="w-4 h-4" />
+                <span>Audio</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Appel vidéo"
+                title="Appel vidéo"
+                onClick={() => void handleStartDirectCall("video")}
+                className="min-h-[44px] py-2.5 px-3 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Video className="w-4 h-4" />
+                <span>Vidéo</span>
+              </button>
+            </>
+          )}
+
+          {matchedStoryOwnerId && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedBubblePerson(null);
+                openStoryViewer(matchedStoryOwnerId);
+              }}
+              className="min-h-[44px] py-2.5 px-3 rounded-md bg-light-secondary-container text-light-on-secondary-container border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Play className="w-4 h-4" fill="currentColor" />
+              <span>Story</span>
+            </button>
+          )}
+
+          {!selectedBubblePerson.isSelf && profile && (
+            <button
+              type="button"
+              onClick={() => void handleOpenChat()}
+              className="col-span-2 sm:flex-1 min-h-[44px] py-2.5 px-3.5 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>Discuter</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Persona 3 Reload Multi-Parameter Editor for Thought Bubble */}
+      <PersonaOptionsModal
+        open={personaOpen}
+        onClose={() => {
+          setPersonaOpen(false);
+          setPersonaPanel(null);
+        }}
+        badgeLabel="Bulle de pensée"
+        title="Personnaliser ta pensée & ta musique"
+        options={bubbleOptions}
+        activeOptionId={personaPanel}
+        onSelectOption={(id) => {
+          triggerPopSound("sticker");
+          setPersonaPanel(id);
+        }}
+        onBackToMenu={() => setPersonaPanel(null)}
+        footerAction={
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSave()}
+            className="min-h-[40px] px-4 py-1.5 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-xs uppercase font-bold disabled:opacity-60 cursor-pointer"
+          >
+            {saving ? "..." : "Enregistrer"}
+          </button>
+        }
+        renderPanel={(panelId) => {
+          if (panelId === "statut" && selectedBubblePerson.isSelf) {
+            return (
+              <div className="flex flex-col gap-2">
+                <span className="font-label text-xs uppercase text-light-on-surface-variant">
+                  Ton statut du moment
+                </span>
+                <div className="flex flex-wrap gap-2">
                   {STATUS_PRESETS.map((st) => (
                     <button
                       key={st}
                       type="button"
                       onClick={() => setMoodTag(st)}
-                      className={`min-h-[36px] px-2.5 py-1 rounded-sm border text-xs font-label cursor-pointer ${
+                      className={`min-h-[40px] px-3 py-1.5 rounded-sm border-2 text-xs font-label cursor-pointer ${
                         moodTag === st
                           ? "bg-pop-pink text-light-on-background border-light-on-background font-bold"
-                          : "bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant"
+                          : "bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant"
                       }`}
                     >
                       {st}
@@ -336,175 +446,85 @@ export function ThoughtBubbleModal() {
                   ))}
                 </div>
               </div>
-            )}
+            );
+          }
 
-            <div className="flex flex-col gap-1">
-              <label htmlFor="thoughtEditInput" className="font-label text-xs uppercase">
+          if (panelId === "musique") {
+            return (
+              <div className="flex flex-col gap-3">
+                <span className="font-label text-xs uppercase text-light-on-surface-variant">
+                  Musique dans ta bulle
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {MUSIC_PRESETS.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setMusicPreset(m.id);
+                        if (m.id !== "none" && m.id !== "youtube" && !musicTitle.trim()) {
+                          setMusicTitle(m.defaultTitle);
+                        }
+                      }}
+                      className={`min-h-[40px] py-1.5 px-2.5 rounded-md border-2 text-xs font-label cursor-pointer truncate ${
+                        musicPreset === m.id
+                          ? "bg-pop-yellow text-light-on-background border-light-on-background font-bold"
+                          : "bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+
+                {musicPreset === "youtube" && (
+                  <YoutubeSongPicker
+                    selectedUrl={musicUrl}
+                    selectedTitle={musicTitle}
+                    onSelectTrack={(track) => {
+                      setMusicPreset("youtube");
+                      setMusicUrl(track.watchUrl);
+                      setMusicTitle(track.title);
+                    }}
+                    onClearTrack={() => {
+                      setMusicUrl("");
+                      setMusicTitle("");
+                    }}
+                  />
+                )}
+
+                {musicPreset !== "none" && musicPreset !== "youtube" && (
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.thoughtMusicTitleMax}
+                    value={musicTitle}
+                    onChange={(e) => setMusicTitle(e.target.value)}
+                    placeholder="Titre affiché dans la bulle..."
+                    className="w-full px-3 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
+                  />
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <div className="flex flex-col gap-2">
+              <label htmlFor="thoughtEditInput" className="font-label text-xs uppercase text-light-on-surface-variant">
                 Pensée ({thoughtText.length}/{FIELD_LIMITS.thoughtTextMax})
               </label>
               <textarea
                 id="thoughtEditInput"
-                rows={2}
+                rows={3}
                 maxLength={FIELD_LIMITS.thoughtTextMax}
                 value={thoughtText}
                 onChange={(e) => setThoughtText(e.target.value)}
                 placeholder="Ex: En mode café + son au studio..."
-                className="w-full px-3 py-2 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background text-sm outline-none resize-none"
+                className="w-full px-3.5 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none resize-none"
               />
             </div>
-
-            <div className="flex flex-col gap-1.5">
-              <span className="font-label text-xs uppercase">Musique dans la bulle</span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                {MUSIC_PRESETS.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => {
-                      setMusicPreset(m.id);
-                      if (m.id !== "none" && m.id !== "youtube" && !musicTitle.trim()) {
-                        setMusicTitle(m.defaultTitle);
-                      }
-                    }}
-                    className={`min-h-[38px] py-1.5 px-2 rounded-sm border text-xs font-label cursor-pointer truncate ${
-                      musicPreset === m.id
-                        ? "bg-pop-yellow text-light-on-background border-light-on-background font-bold"
-                        : "bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-light-outline-variant"
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {musicPreset === "youtube" && (
-              <YoutubeSongPicker
-                selectedUrl={musicUrl}
-                selectedTitle={musicTitle}
-                onSelectTrack={(track) => {
-                  setMusicPreset("youtube");
-                  setMusicUrl(track.watchUrl);
-                  setMusicTitle(track.title);
-                }}
-                onClearTrack={() => {
-                  setMusicUrl("");
-                  setMusicTitle("");
-                }}
-              />
-            )}
-
-            {musicPreset !== "none" && musicPreset !== "youtube" && (
-              <input
-                type="text"
-                maxLength={FIELD_LIMITS.thoughtMusicTitleMax}
-                value={musicTitle}
-                onChange={(e) => setMusicTitle(e.target.value)}
-                placeholder="Titre affiché dans la bulle..."
-                className="w-full px-3 py-2 rounded-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-2 border-light-on-background text-sm outline-none"
-              />
-            )}
-
-            <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setEditing(false)}
-                className="min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-md border-2 border-light-on-background text-xs font-label uppercase cursor-pointer"
-              >
-                Annuler
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSave()}
-                className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background text-xs font-label uppercase font-semibold cursor-pointer"
-              >
-                {saving ? "Enregistrement..." : "Enregistrer"}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Footer Actions */}
-        {!editing && (
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-between gap-2.5">
-            {(selectedBubblePerson.isSelf || selectedBubblePerson.contactId) && (
-              <button
-                type="button"
-                onClick={() => setEditing(true)}
-                className="col-span-2 sm:flex-1 min-h-[44px] py-2.5 px-3.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-pop-pink hover:text-light-on-background transition-colors cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>{selectedBubblePerson.isSelf ? "Modifier ma pensée" : "Éditer note"}</span>
-              </button>
-            )}
-
-            {profile && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Appel audio"
-                  title="Appel audio"
-                  onClick={() => void handleStartDirectCall("audio")}
-                  className="min-h-[44px] py-2.5 px-3 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Phone className="w-4 h-4" />
-                  <span>Audio</span>
-                </button>
-                <button
-                  type="button"
-                  aria-label="Appel vidéo"
-                  title="Appel vidéo"
-                  onClick={() => void handleStartDirectCall("video")}
-                  className="min-h-[44px] py-2.5 px-3 rounded-md bg-pop-pink text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Video className="w-4 h-4" />
-                  <span>Vidéo</span>
-                </button>
-              </>
-            )}
-
-            {matchedStoryOwnerId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedBubblePerson(null);
-                  openStoryViewer(matchedStoryOwnerId);
-                }}
-                className="min-h-[44px] py-2.5 px-3 rounded-md bg-light-secondary-container text-light-on-secondary-container border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Play className="w-4 h-4" fill="currentColor" />
-                <span>Story</span>
-              </button>
-            )}
-
-            {matchedStoryOwnerId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedBubblePerson(null);
-                  openStoryViewer(matchedStoryOwnerId);
-                }}
-                className="min-h-[44px] py-2.5 px-3 rounded-md bg-light-secondary-container text-light-on-secondary-container border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Play className="w-4 h-4" fill="currentColor" />
-                <span>Story</span>
-              </button>
-            )}
-
-            {!selectedBubblePerson.isSelf && profile && (
-              <button
-                type="button"
-                onClick={() => void handleOpenChat()}
-                className="col-span-2 sm:flex-1 min-h-[44px] py-2.5 px-3.5 rounded-md bg-light-primary text-light-on-primary dark:bg-dark-primary dark:text-dark-on-primary border-2 border-light-on-background font-label text-xs uppercase font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <MessageSquare className="w-4 h-4" />
-                <span>Discuter</span>
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+          );
+        }}
+      />
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Send,
+  SlidersHorizontal,
   Smile,
   Star,
   Trash2,
@@ -26,6 +27,7 @@ import {
   X
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PersonaOptionsModal, type PersonaOptionItem } from "../components/PersonaOptionsModal";
 import { ARTWORK_CATALOG, resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import {
@@ -91,6 +93,16 @@ export function SalonScreen() {
   const [groupPhotoDataUrl, setGroupPhotoDataUrl] = useState("");
   const [groupMembers, setGroupMembers] = useState<string[]>([]);
   const [creatingGroup, setCreatingGroup] = useState(false);
+
+  // Persona Salon Options box + Edit Salon Photo/Name/Status
+  const [salonOptionsOpen, setSalonOptionsOpen] = useState(false);
+  const [salonOptionPanel, setSalonOptionPanel] = useState<string | null>(null);
+  const [editSalonName, setEditSalonName] = useState("");
+  const [editSalonStatus, setEditSalonStatus] = useState("");
+  const [editSalonAvatarKey, setEditSalonAvatarKey] = useState("kris-mascot");
+  const [editSalonPhotoDataUrl, setEditSalonPhotoDataUrl] = useState("");
+  const [savingSalonMeta, setSavingSalonMeta] = useState(false);
+
   const [peekSalonId, setPeekSalonId] = useState<string | null>(null);
   const [peekMessages, setPeekMessages] = useState<Array<{ id: string; senderName: string; text: string; type: string }>>([]);
   const [peekLoading, setPeekLoading] = useState(false);
@@ -539,10 +551,112 @@ export function SalonScreen() {
       stickerTag: st.tag,
       stickerFrameClass: st.frameClass,
       stickerImgKey: st.imgKey,
+      stickerPhotoDataUrl: st.photoDataUrl || "",
       readByOwner: settings?.readReceipts ?? true
     });
     triggerPopSound("sticker");
   };
+
+  const openSalonOptionsMenu = (directPanel?: string) => {
+    if (!activeSalon) return;
+    setEditSalonName(activeSalon.name);
+    setEditSalonStatus(activeSalon.statusText || "");
+    setEditSalonAvatarKey(activeSalon.avatarKey || "kris-mascot");
+    setEditSalonPhotoDataUrl(activeSalon.photoDataUrl || "");
+    setSalonOptionPanel(directPanel ?? null);
+    setSalonOptionsOpen(true);
+    triggerPopSound("tap");
+  };
+
+  const handleEditSalonPhotoUpload = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setEditSalonPhotoDataUrl(dataUrl);
+      triggerPopSound("sticker");
+    } catch {
+      showToast("Image non reconnue.");
+    }
+  };
+
+  const handleSaveSalonMeta = async () => {
+    if (!activeSalon || savingSalonMeta) return;
+    setSavingSalonMeta(true);
+    try {
+      await updateSalonMeta(activeSalon.id, {
+        name: editSalonName.trim() || activeSalon.name,
+        statusText: editSalonStatus.trim(),
+        avatarKey: editSalonAvatarKey,
+        photoDataUrl: editSalonPhotoDataUrl
+      });
+      setSalonOptionsOpen(false);
+      setSalonOptionPanel(null);
+      triggerPopSound("sticker");
+      showToast("Salon mis à jour !");
+    } finally {
+      setSavingSalonMeta(false);
+    }
+  };
+
+  const salonPersonaOptions: PersonaOptionItem[] = activeSalon
+    ? [
+        ...(activeSalon.ownerId === user?.uid
+          ? [
+              {
+                id: "personnaliser",
+                label: "PERSONNALISER",
+                hint: "Changer le nom, statut, icône ou photo perso du salon",
+                accentClass: "bg-pop-yellow",
+                icon: SlidersHorizontal
+              }
+            ]
+          : []),
+        {
+          id: "rechercher",
+          label: "RECHERCHER",
+          hint: "Filtrer les messages dans cette discussion",
+          accentClass: "bg-pop-pink",
+          icon: Search,
+          directAction: true
+        },
+        {
+          id: "favori",
+          label: activeSalon.pinned ? "RETIRER FAVORI" : "ÉPINGLER",
+          hint: "Épingler ou désépingler ce salon en favoris",
+          accentClass: "bg-pop-yellow",
+          icon: Star,
+          directAction: true
+        },
+        {
+          id: "audio",
+          label: "APPEL AUDIO",
+          hint: "Lancer un appel vocal dans le salon",
+          accentClass: "bg-pop-pink",
+          icon: Phone,
+          directAction: true
+        },
+        {
+          id: "video",
+          label: "APPEL VIDÉO",
+          hint: "Lancer un appel vidéo en direct",
+          accentClass: "bg-pop-yellow",
+          icon: Video,
+          directAction: true
+        },
+        ...(activeSalon.ownerId === user?.uid
+          ? [
+              {
+                id: "supprimer",
+                label: "SUPPRIMER",
+                hint: "Supprimer ce salon de discussion",
+                accentClass: "bg-pop-pink",
+                icon: Trash2,
+                directAction: true
+              }
+            ]
+          : [])
+      ]
+    : [];
 
   const handleDismissWatcher = async (name: string) => {
     if (!activeSalon) return;
@@ -594,10 +708,10 @@ export function SalonScreen() {
   };
 
   const renderPersonStripCard = (person: PersonBubbleProfile, variant: "self" | "chat" | "discover") => {
-    const playKey = `strip-${person.id}`;
+    const playKey = `person-${person.id}`;
     const isPlaying = playingMusicId === playKey;
     return (
-      <div key={person.id} className="shrink-0 relative min-w-[132px] h-[74px] flex items-end">
+      <div key={person.id} className="shrink-0 relative min-w-[148px] h-[118px] flex items-end">
         <button
           type="button"
           onClick={() => {
@@ -626,7 +740,7 @@ export function SalonScreen() {
           </span>
         </button>
 
-        <div className="absolute left-[38px] bottom-[30px] z-20 pointer-events-auto">
+        <div className="absolute left-[24px] bottom-[10px] z-20 pointer-events-auto">
           <ComicThoughtCloud
             person={person}
             isPlaying={isPlaying}
@@ -1204,7 +1318,7 @@ export function SalonScreen() {
               {/* Conversation Header: Participant Heads + Thought Bubbles + Mention Watchers */}
               <header className="px-3 sm:px-4 py-2.5 sm:py-3 border-b-2 border-light-on-background dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-low flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <button
                       type="button"
                       onClick={() => setMobileShowChat(false)}
@@ -1213,57 +1327,50 @@ export function SalonScreen() {
                     >
                       <ArrowLeft className="w-4 h-4" />
                     </button>
-                    <h2 className="font-headline text-base sm:text-lg font-bold truncate">{activeSalon.name}</h2>
+                    <img
+                      src={resolveAvatarSrc(activeSalon.avatarKey, activeSalon.photoDataUrl)}
+                      alt={activeSalon.name}
+                      className="w-9 h-9 rounded-md object-cover border-2 border-light-on-background bg-white shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <h2 className="font-headline text-base sm:text-lg font-bold truncate">{activeSalon.name}</h2>
+                      {activeSalon.statusText && (
+                        <p className="font-label text-[10px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
+                          {activeSalon.statusText}
+                        </p>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      aria-label="Rechercher"
-                      onClick={() => setShowInChatSearch((v) => !v)}
-                      className={`w-9 h-9 rounded-md border-2 flex items-center justify-center cursor-pointer ${
-                        showInChatSearch
-                          ? "bg-pop-yellow text-light-on-background border-light-on-background"
-                          : "border-light-outline-variant dark:border-dark-outline-variant"
-                      }`}
-                    >
-                      <Search className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Favori"
-                      onClick={() => void updateSalonMeta(activeSalon.id, { pinned: !activeSalon.pinned })}
-                      className={`w-9 h-9 rounded-md border-2 flex items-center justify-center cursor-pointer ${
-                        activeSalon.pinned
-                          ? "bg-pop-yellow text-light-on-background border-light-on-background"
-                          : "border-light-outline-variant dark:border-dark-outline-variant"
-                      }`}
-                    >
-                      <Star className="w-4 h-4" fill={activeSalon.pinned ? "currentColor" : "none"} />
-                    </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       aria-label="Appel vocal"
+                      title="Appel vocal"
                       onClick={() => void handleStartCall("audio")}
-                      className="w-9 h-9 rounded-md border-2 border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center hover:bg-pop-yellow hover:text-light-on-background cursor-pointer"
+                      className="w-10 h-10 sm:w-9 sm:h-9 rounded-md border-2 border-light-on-background dark:border-dark-outline bg-pop-yellow text-light-on-background flex items-center justify-center hover:-translate-y-0.5 transition-transform cursor-pointer"
                     >
                       <Phone className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
                       aria-label="Appel vidéo"
+                      title="Appel vidéo"
                       onClick={() => void handleStartCall("video")}
-                      className="w-9 h-9 rounded-md border-2 border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center hover:bg-pop-pink hover:text-light-on-background cursor-pointer"
+                      className="w-10 h-10 sm:w-9 sm:h-9 rounded-md border-2 border-light-on-background dark:border-dark-outline bg-pop-pink text-light-on-background flex items-center justify-center hover:-translate-y-0.5 transition-transform cursor-pointer"
                     >
                       <Video className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
-                      aria-label="Supprimer le salon"
-                      onClick={() => setConfirmDeleteSalon((v) => !v)}
-                      className="w-9 h-9 rounded-md border-2 border-light-outline-variant dark:border-dark-outline-variant text-light-error flex items-center justify-center cursor-pointer"
+                      aria-label="Options du salon"
+                      onClick={() => openSalonOptionsMenu()}
+                      className="min-h-[40px] sm:min-h-[36px] px-3 py-1.5 -skew-x-6 rounded-sm bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background dark:border-dark-outline inline-flex items-center gap-1.5 hover:bg-pop-yellow hover:text-light-on-background transition-colors cursor-pointer"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <SlidersHorizontal className="w-3.5 h-3.5 skew-x-6" />
+                      <span className="skew-x-6 font-label text-[11px] uppercase font-bold hidden sm:inline">
+                        Options
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -1272,12 +1379,12 @@ export function SalonScreen() {
                 {(conversationParticipants.length > 0 || watcherBubbles.length > 0) && (
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     {conversationParticipants.length > 0 && (
-                      <div className="flex items-end gap-4 overflow-x-auto pt-10 pb-1">
+                      <div className="flex items-end gap-4 overflow-x-auto pt-2 pb-1">
                         {conversationParticipants.map((p) => {
-                          const playKey = `header-${p.id}`;
+                          const playKey = `person-${p.id}`;
                           const isPlaying = playingMusicId === playKey;
                           return (
-                            <div key={p.id} className="shrink-0 relative min-w-[132px] h-[42px] flex items-end">
+                            <div key={p.id} className="shrink-0 relative min-w-[146px] h-[106px] flex items-end">
                               <button
                                 type="button"
                                 onClick={() => setSelectedBubblePerson(p)}
@@ -1292,7 +1399,7 @@ export function SalonScreen() {
                                   {p.name.split(/\s+/)[0]}
                                 </span>
                               </button>
-                              <div className="absolute left-[52px] bottom-[24px] z-20">
+                              <div className="absolute left-[38px] bottom-[8px] z-20">
                                 <ComicThoughtCloud
                                   person={p}
                                   variant="compact"
@@ -1439,7 +1546,7 @@ export function SalonScreen() {
                               className={`p-3 rounded-lg ${msg.stickerFrameClass || "bg-pop-pink"} border-2 border-light-on-background pop-shadow-sm flex flex-col items-center gap-1.5`}
                             >
                               <img
-                                src={resolveAvatarSrc(msg.stickerImgKey)}
+                                src={resolveAvatarSrc(msg.stickerImgKey, msg.stickerPhotoDataUrl)}
                                 alt={msg.stickerTag}
                                 className="w-32 h-32 rounded-md object-cover border-2 border-light-on-background bg-white"
                               />
@@ -1566,7 +1673,7 @@ export function SalonScreen() {
                         className={`shrink-0 w-20 p-1.5 rounded-md ${st.frameClass} border-2 border-light-on-background flex flex-col items-center gap-1 cursor-pointer`}
                       >
                         <img
-                          src={resolveAvatarSrc(st.imgKey)}
+                          src={resolveAvatarSrc(st.imgKey, st.photoDataUrl)}
                           alt={st.tag}
                           className="w-full h-14 object-cover rounded-sm border border-light-on-background bg-white"
                         />
@@ -1879,6 +1986,148 @@ export function SalonScreen() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Persona 3 Reload Multi-Parameter Options Menu for Active Salon */}
+      {activeSalon && (
+        <PersonaOptionsModal
+          open={salonOptionsOpen}
+          onClose={() => {
+            setSalonOptionsOpen(false);
+            setSalonOptionPanel(null);
+          }}
+          badgeLabel={activeSalon.category === "group" ? "Options Groupe" : "Options Salon"}
+          title={activeSalon.name}
+          options={salonPersonaOptions}
+          activeOptionId={salonOptionPanel}
+          onBackToMenu={() => setSalonOptionPanel(null)}
+          onSelectOption={(id) => {
+            if (id === "personnaliser") {
+              triggerPopSound("sticker");
+              setSalonOptionPanel("personnaliser");
+              return;
+            }
+            setSalonOptionsOpen(false);
+            setSalonOptionPanel(null);
+            if (id === "rechercher") {
+              setShowInChatSearch((v) => !v);
+            } else if (id === "favori") {
+              void updateSalonMeta(activeSalon.id, { pinned: !activeSalon.pinned });
+              showToast(activeSalon.pinned ? "Retiré des favoris." : "Salon épinglé !");
+            } else if (id === "audio") {
+              void handleStartCall("audio");
+            } else if (id === "video") {
+              void handleStartCall("video");
+            } else if (id === "supprimer") {
+              setConfirmDeleteSalon(true);
+            }
+          }}
+          footerAction={
+            salonOptionPanel === "personnaliser" ? (
+              <button
+                type="button"
+                disabled={savingSalonMeta}
+                onClick={() => void handleSaveSalonMeta()}
+                className="min-h-[40px] px-4 py-1.5 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-xs uppercase font-bold disabled:opacity-60 cursor-pointer"
+              >
+                {savingSalonMeta ? "..." : "Enregistrer"}
+              </button>
+            ) : undefined
+          }
+          renderPanel={(panelId) => {
+            if (panelId !== "personnaliser") return null;
+            return (
+              <div className="flex flex-col gap-3.5">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="editSalonNameInput" className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                    Nom du salon
+                  </label>
+                  <input
+                    id="editSalonNameInput"
+                    type="text"
+                    maxLength={FIELD_LIMITS.salonNameMax}
+                    value={editSalonName}
+                    onChange={(e) => setEditSalonName(e.target.value)}
+                    className="px-3 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="editSalonStatusInput" className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                    Statut / Description
+                  </label>
+                  <input
+                    id="editSalonStatusInput"
+                    type="text"
+                    maxLength={FIELD_LIMITS.salonStatusMax}
+                    value={editSalonStatus}
+                    onChange={(e) => setEditSalonStatus(e.target.value)}
+                    className="px-3 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                      Icône ou photo perso
+                    </span>
+                    {editSalonPhotoDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setEditSalonPhotoDataUrl("")}
+                        className="font-label text-[10px] uppercase text-light-error cursor-pointer"
+                      >
+                        Retirer photo
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
+                    {ARTWORK_CATALOG.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => {
+                          setEditSalonAvatarKey(item.key);
+                          setEditSalonPhotoDataUrl("");
+                        }}
+                        className={`aspect-square rounded-md overflow-hidden border-2 cursor-pointer ${
+                          editSalonAvatarKey === item.key && !editSalonPhotoDataUrl
+                            ? "border-light-primary ring-2 ring-pop-yellow"
+                            : "border-light-on-background/40"
+                        }`}
+                      >
+                        <img src={item.src} alt={item.label} className="w-full h-full object-cover" />
+                      </button>
+                    ))}
+                    <label
+                      title="Importer une photo perso pour ce salon"
+                      className={`aspect-square rounded-md border-2 border-dashed flex items-center justify-center cursor-pointer overflow-hidden ${
+                        editSalonPhotoDataUrl
+                          ? "border-light-primary ring-2 ring-pop-yellow bg-pop-yellow/20"
+                          : "border-light-on-background/60 bg-light-surface-container-low dark:bg-dark-surface-container"
+                      }`}
+                    >
+                      {editSalonPhotoDataUrl ? (
+                        <img src={editSalonPhotoDataUrl} alt="Photo salon" className="w-full h-full object-cover" />
+                      ) : (
+                        <Camera className="w-4 h-4" />
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleEditSalonPhotoUpload(e.target.files?.[0]);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+              </div>
+            );
+          }}
+        />
       )}
     </div>
   );

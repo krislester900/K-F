@@ -173,7 +173,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'ownerId', 'senderName', 'senderAvatarKey', 'type', 'text',
-        'stickerTag', 'stickerFrameClass', 'stickerImgKey',
+        'stickerTag', 'stickerFrameClass', 'stickerImgKey', 'stickerPhotoDataUrl',
         'audioDurationSec', 'audioDataUrl', 'mentions', 'readByOwner', 'createdAt'
       ])
       && isValidString(data.ownerId, 1, 128)
@@ -184,6 +184,7 @@ service cloud.firestore {
       && isValidString(data.stickerTag, 0, 24)
       && isValidString(data.stickerFrameClass, 0, 48)
       && isValidString(data.stickerImgKey, 0, 64)
+      && (!('stickerPhotoDataUrl' in data) || isValidString(data.stickerPhotoDataUrl, 0, 35000))
       && data.audioDurationSec is int
       && data.audioDurationSec >= 0
       && data.audioDurationSec <= 300
@@ -230,7 +231,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'ownerId', 'creatorName', 'name', 'description', 'topic',
-        'avatarKey', 'accentClass', 'membersCount', 'createdAt', 'updatedAt'
+        'avatarKey', 'photoDataUrl', 'accentClass', 'membersCount', 'createdAt', 'updatedAt'
       ])
       && isValidString(data.ownerId, 1, 128)
       && isValidString(data.creatorName, 1, 40)
@@ -238,6 +239,7 @@ service cloud.firestore {
       && isValidString(data.description, 0, 180)
       && isValidString(data.topic, 1, 32)
       && isValidString(data.avatarKey, 1, 64)
+      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
       && isValidString(data.accentClass, 1, 48)
       && data.membersCount is int
       && data.membersCount >= 0
@@ -252,7 +254,7 @@ service cloud.firestore {
         'shape', 'rotation', 'isPublic', 'createdAt'
       ])
       && data.keys().hasOnly([
-        'ownerId', 'creatorName', 'tag', 'frameClass', 'imgKey',
+        'ownerId', 'creatorName', 'tag', 'frameClass', 'imgKey', 'photoDataUrl',
         'shape', 'rotation', 'isPublic', 'createdAt'
       ])
       && isValidString(data.ownerId, 1, 128)
@@ -260,6 +262,7 @@ service cloud.firestore {
       && isValidString(data.tag, 1, 24)
       && isValidString(data.frameClass, 1, 48)
       && isValidString(data.imgKey, 1, 64)
+      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
       && data.shape in ['rounded', 'circle', 'badge']
       && data.rotation is int
       && data.rotation >= -15
@@ -524,7 +527,7 @@ service cloud.firestore {
             resource.data.ownerId == request.auth.uid
             && request.resource.data.membersCount == resource.data.membersCount
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'name', 'description', 'topic', 'avatarKey', 'accentClass', 'updatedAt'
+              'name', 'description', 'topic', 'avatarKey', 'photoDataUrl', 'accentClass', 'updatedAt'
             ])
           )
           ||
@@ -586,7 +589,7 @@ service cloud.firestore {
         && request.resource.data.ownerId == resource.data.ownerId
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'tag', 'frameClass', 'imgKey', 'shape', 'rotation', 'isPublic'
+          'tag', 'frameClass', 'imgKey', 'photoDataUrl', 'shape', 'rotation', 'isPublic'
         ]);
       allow delete: if isEmailVerified()
         && isValidId(stickerId)

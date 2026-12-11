@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Film,
   Music,
   Pause,
@@ -15,7 +17,13 @@ import {
   X,
   Zap
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type TouchEvent as ReactTouchEvent
+} from "react";
 import { YoutubeSongPicker } from "../components/YoutubeSongPicker";
 import { ARTWORK_CATALOG, FRAME_COLORS, resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
@@ -29,6 +37,7 @@ import {
 } from "../services/firestoreService";
 import { FIELD_LIMITS, type Community, type Dump, type DumpKind } from "../types/models";
 import { compressImageFileToDataUrl } from "../utils/device";
+import { playPersonaSlideTick } from "../utils/musicPlayer";
 import {
   formatBytesMo,
   inspectVideoFile,
@@ -62,7 +71,7 @@ const PERSONA_OPTIONS: {
     menuLabel: "PHOTO",
     hint: "Partager une image avec légende",
     accentClass: "bg-pop-pink",
-    offsetClass: "ml-4 sm:ml-6",
+    offsetClass: "ml-2 sm:ml-4",
     icon: Camera
   },
   {
@@ -70,7 +79,7 @@ const PERSONA_OPTIONS: {
     menuLabel: "VIDÉO",
     hint: "Clip court (qualité auto-adaptée sous 5 Mo)",
     accentClass: "bg-pop-yellow",
-    offsetClass: "ml-8 sm:ml-12",
+    offsetClass: "ml-4 sm:ml-6",
     icon: Film
   },
   {
@@ -78,7 +87,7 @@ const PERSONA_OPTIONS: {
     menuLabel: "HUMEUR",
     hint: "Partager ta vibe du moment",
     accentClass: "bg-pop-pink",
-    offsetClass: "ml-5 sm:ml-8",
+    offsetClass: "ml-2.5 sm:ml-5",
     icon: Sparkles
   },
   {
@@ -86,7 +95,7 @@ const PERSONA_OPTIONS: {
     menuLabel: "MUSIQUE",
     hint: "Chercher un son YouTube par nom de chanson",
     accentClass: "bg-pop-yellow",
-    offsetClass: "ml-10 sm:ml-14",
+    offsetClass: "ml-5 sm:ml-7",
     icon: Music
   },
   {
@@ -94,7 +103,7 @@ const PERSONA_OPTIONS: {
     menuLabel: "COMMUNAUTÉ",
     hint: "Créer une communauté (Dums) avec ton thème",
     accentClass: "bg-pop-pink",
-    offsetClass: "ml-3 sm:ml-6",
+    offsetClass: "ml-1.5 sm:ml-3",
     icon: Users
   }
 ];
@@ -138,6 +147,19 @@ export function DumpScreen() {
   const [launcherStep, setLauncherStep] = useState<"closed" | "menu" | "compose">("closed");
   const [hoveredOption, setHoveredOption] = useState<PersonaOptionId>("note");
   const [activeOption, setActiveOption] = useState<PersonaOptionId>("note");
+  const [composeDir, setComposeDir] = useState<"open" | "next" | "prev">("open");
+  const dumpStackRef = useRef<HTMLDivElement | null>(null);
+  const dumpTabStripRef = useRef<HTMLDivElement | null>(null);
+  const dumpDragRef = useRef<{ active: boolean; startX: number; startY: number; moved: boolean; switched: boolean }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    moved: false,
+    switched: false
+  });
+  const dumpTabDragRef = useRef<{ active: boolean }>({ active: false });
+  const dumpSwipeRef = useRef<{ x: number; y: number } | null>(null);
+  const dumpSuppressClickRef = useRef<number>(0);
 
   // Story/Dum composer fields
   const [text, setText] = useState("");
@@ -154,6 +176,7 @@ export function DumpScreen() {
   const [communityTopic, setCommunityTopic] = useState("");
   const [communityDesc, setCommunityDesc] = useState("");
   const [communityAvatarKey, setCommunityAvatarKey] = useState("studio-duo");
+  const [communityPhotoDataUrl, setCommunityPhotoDataUrl] = useState("");
   const [communityAccent, setCommunityAccent] = useState("bg-pop-yellow");
 
   // Video status upload & 5 Mo quota + quality reduction state
@@ -249,12 +272,14 @@ export function DumpScreen() {
     setCommunityTopic("");
     setCommunityDesc("");
     setCommunityAvatarKey("studio-duo");
+    setCommunityPhotoDataUrl("");
     setCommunityAccent("bg-pop-yellow");
   };
 
   const openPersonaMenu = (presetOption?: PersonaOptionId) => {
     triggerPopSound("tap");
     setTargetCommunityId(section === "communautes" && selectedCommunity ? selectedCommunity.id : "");
+    setComposeDir("open");
     if (presetOption) {
       resetComposer();
       setActiveOption(presetOption);
@@ -274,9 +299,128 @@ export function DumpScreen() {
   const selectPersonaOption = (chosen: PersonaOptionId) => {
     triggerPopSound("sticker");
     resetComposer();
+    setComposeDir("open");
     setActiveOption(chosen);
     setAccentClass(chosen === "photo" || chosen === "mood" ? "bg-pop-pink" : "bg-pop-yellow");
     setLauncherStep("compose");
+  };
+
+  const switchComposeOption = (chosen: PersonaOptionId) => {
+    if (chosen === activeOption) return;
+    const oldIdx = visibleMenuOptions.findIndex((o) => o.id === activeOption);
+    const newIdx = visibleMenuOptions.findIndex((o) => o.id === chosen);
+    setComposeDir(oldIdx !== -1 && newIdx !== -1 && newIdx > oldIdx ? "next" : "prev");
+    playPersonaSlideTick();
+    setActiveOption(chosen);
+    setHoveredOption(chosen);
+    setAccentClass(chosen === "photo" || chosen === "mood" ? "bg-pop-pink" : "bg-pop-yellow");
+  };
+
+  const findDumpMenuOptAtPoint = (clientX: number, clientY: number): PersonaOptionId | null => {
+    const el = document.elementFromPoint(clientX, clientY)?.closest("[data-dump-opt]");
+    const direct = el?.getAttribute("data-dump-opt") as PersonaOptionId | null;
+    if (direct) return direct;
+    const stack = dumpStackRef.current;
+    if (!stack) return null;
+    const items = stack.querySelectorAll<HTMLElement>("[data-dump-opt]");
+    for (const item of items) {
+      const rect = item.getBoundingClientRect();
+      if (clientY >= rect.top - 6 && clientY <= rect.bottom + 6) {
+        return item.getAttribute("data-dump-opt") as PersonaOptionId | null;
+      }
+    }
+    return null;
+  };
+
+  const handleDumpMenuPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const hitId = findDumpMenuOptAtPoint(e.clientX, e.clientY);
+    dumpDragRef.current = { active: true, startX: e.clientX, startY: e.clientY, moved: false, switched: false };
+    if (hitId && hitId !== hoveredOption) {
+      setHoveredOption(hitId);
+      playPersonaSlideTick();
+    }
+  };
+
+  const handleDumpMenuPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dumpDragRef.current.active) return;
+    if (Math.hypot(e.clientX - dumpDragRef.current.startX, e.clientY - dumpDragRef.current.startY) > 10) {
+      dumpDragRef.current.moved = true;
+    }
+    const hitId = findDumpMenuOptAtPoint(e.clientX, e.clientY);
+    if (hitId && hitId !== hoveredOption) {
+      dumpDragRef.current.switched = true;
+      setHoveredOption(hitId);
+      playPersonaSlideTick();
+    }
+  };
+
+  const handleDumpMenuPointerEnd = () => {
+    if (dumpDragRef.current.moved || dumpDragRef.current.switched) {
+      dumpSuppressClickRef.current = Date.now() + 260;
+    }
+    dumpDragRef.current.active = false;
+  };
+
+  const findDumpTabAtPoint = (clientX: number, clientY: number): PersonaOptionId | null => {
+    const el = document.elementFromPoint(clientX, clientY)?.closest("[data-dump-tab]");
+    const direct = el?.getAttribute("data-dump-tab") as PersonaOptionId | null;
+    if (direct) return direct;
+    const strip = dumpTabStripRef.current;
+    if (!strip) return null;
+    const items = strip.querySelectorAll<HTMLElement>("[data-dump-tab]");
+    for (const item of items) {
+      const rect = item.getBoundingClientRect();
+      if (clientX >= rect.left - 4 && clientX <= rect.right + 4) {
+        return item.getAttribute("data-dump-tab") as PersonaOptionId | null;
+      }
+    }
+    return null;
+  };
+
+  const handleDumpTabPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    dumpTabDragRef.current.active = true;
+    const hit = findDumpTabAtPoint(e.clientX, e.clientY);
+    if (hit) switchComposeOption(hit);
+  };
+
+  const handleDumpTabPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dumpTabDragRef.current.active) return;
+    const hit = findDumpTabAtPoint(e.clientX, e.clientY);
+    if (hit) switchComposeOption(hit);
+  };
+
+  const handleDumpTabPointerEnd = () => {
+    dumpTabDragRef.current.active = false;
+  };
+
+  const handleComposeTouchStart = (e: ReactTouchEvent<HTMLDivElement>) => {
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+      dumpSwipeRef.current = null;
+      return;
+    }
+    const t = e.touches[0];
+    if (t) dumpSwipeRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleComposeTouchEnd = (e: ReactTouchEvent<HTMLDivElement>) => {
+    if (!dumpSwipeRef.current || visibleMenuOptions.length <= 1) return;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - dumpSwipeRef.current.x;
+    const dy = t.clientY - dumpSwipeRef.current.y;
+    dumpSwipeRef.current = null;
+    const curIdx = visibleMenuOptions.findIndex((o) => o.id === activeOption);
+    if (curIdx === -1) return;
+    if (Math.abs(dx) >= 60 && Math.abs(dy) < 40) {
+      const nextIdx =
+        dx < 0
+          ? (curIdx + 1) % visibleMenuOptions.length
+          : (curIdx - 1 + visibleMenuOptions.length) % visibleMenuOptions.length;
+      switchComposeOption(visibleMenuOptions[nextIdx].id);
+    }
   };
 
   const handlePhotoSelect = async (file: File | undefined) => {
@@ -286,6 +430,18 @@ export function DumpScreen() {
       setPhotoDataUrl(dataUrl);
       triggerPopSound("sticker");
       showToast("Photo prête !");
+    } catch {
+      showToast("Image non reconnue ou trop lourde.");
+    }
+  };
+
+  const handleCommunityPhotoSelect = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setCommunityPhotoDataUrl(dataUrl);
+      triggerPopSound("sticker");
+      showToast("Photo de communauté prête !");
     } catch {
       showToast("Image non reconnue ou trop lourde.");
     }
@@ -346,6 +502,7 @@ export function DumpScreen() {
         description: communityDesc,
         topic: communityTopic || "Général",
         avatarKey: communityAvatarKey,
+        photoDataUrl: communityPhotoDataUrl,
         accentClass: communityAccent
       });
       setJoinedCommunityIds((prev) => new Set(prev).add(newId));
@@ -811,7 +968,7 @@ export function DumpScreen() {
                         <div className={`px-4 py-3 ${com.accentClass} text-light-on-background border-b-2 border-light-on-background flex items-center justify-between gap-2`}>
                           <div className="flex items-center gap-2.5 min-w-0">
                             <img
-                              src={resolveAvatarSrc(com.avatarKey)}
+                              src={resolveAvatarSrc(com.avatarKey, com.photoDataUrl)}
                               alt={com.name}
                               className="w-10 h-10 rounded-full object-cover border-2 border-light-on-background bg-white shrink-0"
                             />
@@ -886,7 +1043,7 @@ export function DumpScreen() {
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <img
-                    src={resolveAvatarSrc(selectedCommunity.avatarKey)}
+                    src={resolveAvatarSrc(selectedCommunity.avatarKey, selectedCommunity.photoDataUrl)}
                     alt={selectedCommunity.name}
                     className="w-12 h-12 rounded-full object-cover border-2 border-light-on-background bg-white shrink-0"
                   />
@@ -973,8 +1130,15 @@ export function DumpScreen() {
                 </button>
               </div>
 
-              {/* Staggered Persona Slanted Option Stack */}
-              <div className="my-auto py-5 flex flex-col items-start gap-2 sm:gap-2.5 pl-2 sm:pl-10">
+              {/* Staggered Persona Slanted Option Stack (Tap or Hold & Slide) */}
+              <div
+                ref={dumpStackRef}
+                onPointerDown={handleDumpMenuPointerDown}
+                onPointerMove={handleDumpMenuPointerMove}
+                onPointerUp={handleDumpMenuPointerEnd}
+                onPointerCancel={handleDumpMenuPointerEnd}
+                className="my-auto py-4 flex flex-col items-start gap-2 sm:gap-2.5 pl-0 sm:pl-4 w-full touch-none select-none"
+              >
                 {visibleMenuOptions.map((opt, idx) => {
                   const Icon = opt.icon;
                   const isFocused = hoveredOption === opt.id;
@@ -982,20 +1146,32 @@ export function DumpScreen() {
                     <button
                       key={opt.id}
                       type="button"
+                      data-dump-opt={opt.id}
                       onMouseEnter={() => setHoveredOption(opt.id)}
                       onFocus={() => setHoveredOption(opt.id)}
-                      onClick={() => selectPersonaOption(opt.id)}
+                      onClick={() => {
+                        if (Date.now() < dumpSuppressClickRef.current) return;
+                        selectPersonaOption(opt.id);
+                      }}
                       style={{ animationDelay: `${idx * 45}ms` }}
-                      className={`persona-item-in group relative flex items-center gap-3 px-5 sm:px-7 py-2 sm:py-2.5 transition-transform duration-150 cursor-pointer ${
+                      className={`persona-item-in group relative flex items-center gap-2.5 sm:gap-3 px-3.5 sm:px-5 py-2 transition-all duration-150 cursor-pointer max-w-[calc(100%-0.5rem)] text-left ${
                         opt.offsetClass
                       } ${
                         isFocused
-                          ? `${opt.accentClass} text-light-on-background border-2 border-light-on-background pop-shadow scale-105 translate-x-2`
-                          : "text-white/90 hover:text-white border-2 border-transparent hover:scale-105"
+                          ? `${opt.accentClass} text-light-on-background border-2 border-light-on-background pop-shadow scale-[1.03] translate-x-2 -skew-x-6`
+                          : "text-white/90 hover:text-white border-2 border-transparent hover:scale-[1.02]"
                       }`}
                     >
-                      <Icon className="w-5 h-5 sm:w-6 sm:h-6 shrink-0 stroke-[2.5]" />
-                      <span className="font-headline text-2xl sm:text-4xl font-extrabold tracking-tight leading-none uppercase">
+                      <Icon
+                        className={`w-4 h-4 sm:w-5 sm:h-5 shrink-0 stroke-[2.5] transition-transform ${
+                          isFocused ? "skew-x-6 scale-110" : ""
+                        }`}
+                      />
+                      <span
+                        className={`font-headline text-base sm:text-xl md:text-2xl font-extrabold tracking-tight leading-tight uppercase break-words ${
+                          isFocused ? "skew-x-6" : ""
+                        }`}
+                      >
                         {opt.menuLabel}
                       </span>
                     </button>
@@ -1004,29 +1180,40 @@ export function DumpScreen() {
               </div>
 
               {/* Bottom Persona Command Hint Bar */}
-              <div className="flex items-end justify-between gap-4 border-t border-white/25 pt-3 text-white">
-                <div className="min-w-0">
-                  <p className="font-headline text-sm sm:text-base font-bold text-pop-yellow truncate">
+              <div className="flex items-end justify-between gap-3 border-t border-white/25 pt-3 text-white">
+                <div key={hoveredOption} className="min-w-0 persona-hint-slide">
+                  <p className="font-headline text-sm sm:text-base font-bold text-pop-yellow break-words">
                     {activePersonaHint}
                   </p>
                   <p className="font-label text-[10px] uppercase text-white/70">
-                    Touche une option pour continuer
+                    Glisse ou touche une option pour continuer
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={closeLauncher}
-                  className="min-h-[40px] px-3.5 py-1.5 rounded-sm border border-white/50 font-label text-xs uppercase text-white hover:bg-white hover:text-light-on-background transition-colors shrink-0 cursor-pointer"
-                >
-                  Fermer
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => selectPersonaOption(hoveredOption)}
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-sm bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold cursor-pointer"
+                  >
+                    Ouvrir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeLauncher}
+                    className="min-h-[40px] px-3 py-1.5 rounded-sm border border-white/50 font-label text-xs uppercase text-white hover:bg-white hover:text-light-on-background transition-colors cursor-pointer"
+                  >
+                    Fermer
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
-            /* Step 2: Focused Composer (Story / Dum OR Community creation) */
+            /* Step 2: Focused Composer (Story / Dum OR Community creation) with Persona Switcher */
             <div
               onClick={(e) => e.stopPropagation()}
-              className="persona-composer-in m-auto max-w-lg w-full rounded-xl border-2 border-light-on-background bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-background dark:text-dark-on-background p-4 sm:p-6 pop-shadow flex flex-col gap-4"
+              onTouchStart={handleComposeTouchStart}
+              onTouchEnd={handleComposeTouchEnd}
+              className="persona-composer-in m-auto max-w-lg w-full rounded-xl border-2 border-light-on-background bg-light-surface-container-lowest dark:bg-dark-surface-container-low text-light-on-background dark:text-dark-on-background p-4 sm:p-6 pop-shadow flex flex-col gap-3.5 max-h-[92dvh] overflow-y-auto"
             >
               {/* Focused Header */}
               <div className="flex items-center justify-between gap-2 pb-3 border-b-2 border-light-on-background dark:border-dark-outline-variant">
@@ -1043,7 +1230,8 @@ export function DumpScreen() {
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                   <span
-                    className={`px-3 py-1 -skew-x-6 rounded-sm ${activeKindMeta.accentClass} text-light-on-background border-2 border-light-on-background font-headline text-sm font-extrabold uppercase`}
+                    key={`dump-badge-${activeOption}`}
+                    className={`persona-hint-slide px-3 py-1 -skew-x-6 rounded-sm ${activeKindMeta.accentClass} text-light-on-background border-2 border-light-on-background font-headline text-sm font-extrabold uppercase`}
                   >
                     <span className="inline-block skew-x-6">{activeKindMeta.menuLabel}</span>
                   </span>
@@ -1059,6 +1247,75 @@ export function DumpScreen() {
                 </button>
               </div>
 
+              {/* Persona Switcher Strip (slide or tap to switch between options directly) */}
+              {visibleMenuOptions.length > 1 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Option précédente"
+                    onClick={() => {
+                      const idx = visibleMenuOptions.findIndex((o) => o.id === activeOption);
+                      const prevIdx = (idx - 1 + visibleMenuOptions.length) % visibleMenuOptions.length;
+                      switchComposeOption(visibleMenuOptions[prevIdx].id);
+                    }}
+                    className="w-8 h-8 rounded-md border-2 border-light-on-background dark:border-dark-outline flex items-center justify-center hover:bg-pop-yellow hover:text-light-on-background shrink-0 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+
+                  <div
+                    ref={dumpTabStripRef}
+                    onPointerDown={handleDumpTabPointerDown}
+                    onPointerMove={handleDumpTabPointerMove}
+                    onPointerUp={handleDumpTabPointerEnd}
+                    onPointerCancel={handleDumpTabPointerEnd}
+                    className="flex-1 flex items-center gap-1.5 overflow-x-auto touch-none select-none py-0.5"
+                  >
+                    {visibleMenuOptions.map((opt) => {
+                      const active = opt.id === activeOption;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-dump-tab={opt.id}
+                          onClick={() => switchComposeOption(opt.id)}
+                          className={`px-2.5 py-1 -skew-x-6 rounded-sm border-2 font-label text-[10px] sm:text-[11px] uppercase font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                            active
+                              ? `${opt.accentClass} text-light-on-background border-light-on-background pop-shadow-sm scale-[1.03]`
+                              : "bg-light-surface-container-low dark:bg-dark-surface-container border-light-outline-variant/60 text-light-on-surface-variant dark:text-dark-on-surface-variant hover:border-light-on-background"
+                          }`}
+                        >
+                          <span className="inline-block skew-x-6">{opt.menuLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="Option suivante"
+                    onClick={() => {
+                      const idx = visibleMenuOptions.findIndex((o) => o.id === activeOption);
+                      const nextIdx = (idx + 1) % visibleMenuOptions.length;
+                      switchComposeOption(visibleMenuOptions[nextIdx].id);
+                    }}
+                    className="w-8 h-8 rounded-md border-2 border-light-on-background dark:border-dark-outline flex items-center justify-center hover:bg-pop-yellow hover:text-light-on-background shrink-0 cursor-pointer"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
+
+              <div
+                key={`compose-body-${activeOption}`}
+                className={`${
+                  composeDir === "next"
+                    ? "persona-panel-next"
+                    : composeDir === "prev"
+                      ? "persona-panel-prev"
+                      : "persona-composer-in"
+                } flex flex-col gap-4`}
+              >
               {activeOption === "community" ? (
                 /* COMMUNITY CREATION FORM */
                 <>
@@ -1110,17 +1367,31 @@ export function DumpScreen() {
                   </div>
 
                   <div className="flex flex-col gap-1.5">
-                    <span className="font-label text-[11px] uppercase text-light-on-surface-variant">
-                      Icône
-                    </span>
-                    <div className="grid grid-cols-5 sm:grid-cols-9 gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                        Icône ou photo perso
+                      </span>
+                      {communityPhotoDataUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setCommunityPhotoDataUrl("")}
+                          className="font-label text-[10px] uppercase text-light-error cursor-pointer"
+                        >
+                          Retirer photo
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
                       {ARTWORK_CATALOG.map((item) => (
                         <button
                           key={item.key}
                           type="button"
-                          onClick={() => setCommunityAvatarKey(item.key)}
+                          onClick={() => {
+                            setCommunityAvatarKey(item.key);
+                            setCommunityPhotoDataUrl("");
+                          }}
                           className={`aspect-square rounded-full overflow-hidden border-2 cursor-pointer ${
-                            communityAvatarKey === item.key
+                            communityAvatarKey === item.key && !communityPhotoDataUrl
                               ? "border-light-primary ring-2 ring-pop-yellow"
                               : "border-light-on-background/40"
                           }`}
@@ -1128,6 +1399,29 @@ export function DumpScreen() {
                           <img src={item.src} alt={item.label} className="w-full h-full object-cover" />
                         </button>
                       ))}
+                      <label
+                        title="Importer une photo pour la communauté"
+                        className={`aspect-square rounded-full border-2 border-dashed flex items-center justify-center cursor-pointer overflow-hidden ${
+                          communityPhotoDataUrl
+                            ? "border-light-primary ring-2 ring-pop-yellow bg-pop-yellow/20"
+                            : "border-light-on-background/60 bg-light-surface-container-low dark:bg-dark-surface-container hover:bg-pop-yellow/25"
+                        }`}
+                      >
+                        {communityPhotoDataUrl ? (
+                          <img src={communityPhotoDataUrl} alt="Photo communauté" className="w-full h-full object-cover" />
+                        ) : (
+                          <Camera className="w-4 h-4" />
+                        )}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleCommunityPhotoSelect(e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
                     </div>
                   </div>
 
@@ -1390,6 +1684,7 @@ export function DumpScreen() {
                   </div>
                 </>
               )}
+              </div>
             </div>
           )}
         </div>

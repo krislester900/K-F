@@ -133,3 +133,36 @@ export function toggleThoughtMusic(playKey: string, presetId: ThoughtMusicPreset
     stopThoughtMusic();
   }
 }
+
+let lastTickAt = 0;
+
+export function playPersonaSlideTick(): void {
+  const nowMs = Date.now();
+  if (nowMs - lastTickAt < 45) return;
+  lastTickAt = nowMs;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!audioCtx) audioCtx = new AudioCtx();
+    if (audioCtx.state === "suspended") {
+      void audioCtx.resume();
+    }
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(640, now);
+    osc.frequency.exponentialRampToValueAtTime(920, now + 0.032);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.035, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.045);
+  } catch {
+    // ignore audio errors
+  }
+}

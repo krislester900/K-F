@@ -102,6 +102,7 @@ export interface SalonMessage {
   stickerTag: string;
   stickerFrameClass: string;
   stickerImgKey: string;
+  stickerPhotoDataUrl?: string;
   audioDurationSec: number;
   audioDataUrl?: string;
   mentions?: string[];
@@ -136,6 +137,7 @@ export interface Community {
   description: string;
   topic: string;
   avatarKey: string;
+  photoDataUrl?: string;
   accentClass: string;
   membersCount: number;
   createdAt?: Timestamp;
@@ -149,6 +151,7 @@ export interface Sticker {
   tag: string;
   frameClass: string;
   imgKey: string;
+  photoDataUrl?: string;
   shape: StickerShape;
   rotation: number;
   isPublic: boolean;

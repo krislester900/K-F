@@ -379,6 +379,7 @@ export async function updateSalonMeta(
     pinned: boolean;
     unreadCount: number;
     avatarKey: string;
+    photoDataUrl: string;
     watcherNames: string[];
     memberNames: string[];
   }>
@@ -389,6 +390,7 @@ export async function updateSalonMeta(
   if (updates.pinned !== undefined) payload.pinned = updates.pinned;
   if (updates.unreadCount !== undefined) payload.unreadCount = Math.max(0, Math.min(999, Math.round(updates.unreadCount)));
   if (updates.avatarKey !== undefined) payload.avatarKey = clampStr(updates.avatarKey, 64);
+  if (updates.photoDataUrl !== undefined) payload.photoDataUrl = updates.photoDataUrl.slice(0, 35000);
   if (updates.watcherNames !== undefined) payload.watcherNames = updates.watcherNames.slice(0, 20);
   if (updates.memberNames !== undefined) payload.memberNames = updates.memberNames.slice(0, 20);
 
@@ -444,6 +446,7 @@ export async function sendSalonMessage(
     stickerTag?: string;
     stickerFrameClass?: string;
     stickerImgKey?: string;
+    stickerPhotoDataUrl?: string;
     audioDurationSec?: number;
     audioDataUrl?: string;
     mentions?: string[];
@@ -474,6 +477,7 @@ export async function sendSalonMessage(
       stickerTag: clampStr(input.stickerTag || "", 24),
       stickerFrameClass: clampStr(input.stickerFrameClass || "", 48),
       stickerImgKey: clampStr(input.stickerImgKey || "", 64),
+      stickerPhotoDataUrl: (input.stickerPhotoDataUrl || "").slice(0, 35000),
       audioDurationSec: Math.max(0, Math.min(300, Math.round(input.audioDurationSec || 0))),
       audioDataUrl: (input.audioDataUrl || "").slice(0, 60000),
       mentions,
@@ -561,6 +565,7 @@ export async function createCommunity(
     description: string;
     topic: string;
     avatarKey: string;
+    photoDataUrl?: string;
     accentClass: string;
   }
 ): Promise<string> {
@@ -580,6 +585,7 @@ export async function createCommunity(
     description: clampStr(input.description, FIELD_LIMITS.communityDescMax),
     topic: clampStr(input.topic, FIELD_LIMITS.communityTopicMax) || "Général",
     avatarKey: clampStr(input.avatarKey, 64) || "kris-mascot",
+    photoDataUrl: (input.photoDataUrl || "").slice(0, 35000),
     accentClass: clampStr(input.accentClass, 48) || "bg-pop-yellow",
     membersCount: 1,
     createdAt: serverTimestamp(),
@@ -687,6 +693,7 @@ export async function createSticker(
     tag: string;
     frameClass: string;
     imgKey: string;
+    photoDataUrl?: string;
     shape: StickerShape;
     rotation: number;
     isPublic: boolean;
@@ -699,6 +706,7 @@ export async function createSticker(
       tag: clampStr(input.tag.toUpperCase(), FIELD_LIMITS.stickerTagMax) || "POP",
       frameClass: clampStr(input.frameClass, 48) || "bg-pop-pink",
       imgKey: clampStr(input.imgKey, 64) || "victor",
+      photoDataUrl: (input.photoDataUrl || "").slice(0, 35000),
       shape: input.shape,
       rotation: Math.max(-15, Math.min(15, Math.round(input.rotation))),
       isPublic: input.isPublic,

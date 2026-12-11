@@ -5,6 +5,7 @@ import {
   Phone,
   Plus,
   Search,
+  SlidersHorizontal,
   Star,
   Trash2,
   UserPlus,
@@ -13,13 +14,15 @@ import {
   X
 } from "lucide-react";
 import { useState } from "react";
+import { PersonaOptionsModal, type PersonaOptionItem } from "../components/PersonaOptionsModal";
 import { ARTWORK_CATALOG, resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import {
   createContact,
   createSalon,
   removeContact,
-  toggleContactFavorite
+  toggleContactFavorite,
+  updateContactThought
 } from "../services/firestoreService";
 import { FIELD_LIMITS, type Contact, type PersonBubbleProfile, type UserProfile } from "../types/models";
 import { compressImageFileToDataUrl } from "../utils/device";
@@ -53,6 +56,13 @@ export function ContactsScreen() {
   const [groupPhotoDataUrl, setGroupPhotoDataUrl] = useState("");
   const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [creatingGroup, setCreatingGroup] = useState(false);
+
+  // Persona Options Box per contact (Photo perso, Note, Favori, Appels, Discuter, Supprimer)
+  const [optionsContact, setOptionsContact] = useState<Contact | null>(null);
+  const [contactOptionPanel, setContactOptionPanel] = useState<string | null>(null);
+  const [editContactNote, setEditContactNote] = useState("");
+  const [editContactPhoto, setEditContactPhoto] = useState("");
+  const [savingContactEdit, setSavingContactEdit] = useState(false);
 
   const filteredContacts = contacts.filter((c) => {
     const q = searchTerm.trim().toLowerCase();
@@ -194,6 +204,94 @@ export function ContactsScreen() {
       showToast("Impossible de lire cette image.");
     }
   };
+
+  const openContactOptions = (c: Contact) => {
+    setOptionsContact(c);
+    setEditContactNote(c.note || "");
+    setEditContactPhoto(c.photoDataUrl || "");
+    setContactOptionPanel(null);
+    triggerPopSound("tap");
+  };
+
+  const handleContactPhotoUpload = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file);
+      setEditContactPhoto(dataUrl);
+      triggerPopSound("sticker");
+    } catch {
+      showToast("Image non reconnue.");
+    }
+  };
+
+  const handleSaveContactMeta = async () => {
+    if (!optionsContact || savingContactEdit) return;
+    setSavingContactEdit(true);
+    try {
+      await updateContactThought(optionsContact.id, {
+        note: editContactNote,
+        photoDataUrl: editContactPhoto
+      });
+      setOptionsContact(null);
+      setContactOptionPanel(null);
+      triggerPopSound("sticker");
+      showToast("Contact mis à jour !");
+    } finally {
+      setSavingContactEdit(false);
+    }
+  };
+
+  const contactPersonaOptions: PersonaOptionItem[] = optionsContact
+    ? [
+        {
+          id: "personnaliser",
+          label: "PHOTO & NOTE",
+          hint: "Importer une photo perso ou modifier la note du contact",
+          accentClass: "bg-pop-yellow",
+          icon: Camera
+        },
+        {
+          id: "bulle",
+          label: "BULLE & SON",
+          hint: "Voir ou modifier sa bulle de pensée et sa musique",
+          accentClass: "bg-pop-pink",
+          icon: Music,
+          directAction: true
+        },
+        {
+          id: "favori",
+          label: optionsContact.favorite ? "RETIRER FAVORI" : "AJOUTER FAVORI",
+          hint: "Marquer ou retirer ce contact des favoris",
+          accentClass: "bg-pop-yellow",
+          icon: Star,
+          directAction: true
+        },
+        {
+          id: "audio",
+          label: "APPEL AUDIO",
+          hint: "Lancer un appel vocal",
+          accentClass: "bg-pop-pink",
+          icon: Phone,
+          directAction: true
+        },
+        {
+          id: "video",
+          label: "APPEL VIDÉO",
+          hint: "Lancer un appel vidéo",
+          accentClass: "bg-pop-yellow",
+          icon: Video,
+          directAction: true
+        },
+        {
+          id: "supprimer",
+          label: "SUPPRIMER",
+          hint: "Retirer ce contact de ton répertoire",
+          accentClass: "bg-pop-pink",
+          icon: Trash2,
+          directAction: true
+        }
+      ]
+    : [];
 
   const handleCreateGroup = async () => {
     if (!user || !groupName.trim() || creatingGroup) return;
@@ -351,19 +449,6 @@ export function ContactsScreen() {
               <div className="flex items-center justify-end sm:justify-start gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-light-outline-variant/40">
                 <button
                   type="button"
-                  aria-label={c.favorite ? "Retirer des favoris" : "Ajouter aux favoris"}
-                  onClick={() => void toggleContactFavorite(c.id, !c.favorite)}
-                  className={`min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm border cursor-pointer ${
-                    c.favorite
-                      ? "bg-pop-yellow text-light-on-background border-light-on-background"
-                      : "border-light-outline-variant text-light-on-surface-variant hover:border-light-on-background"
-                  }`}
-                >
-                  <Star className="w-4 h-4" fill={c.favorite ? "currentColor" : "none"} />
-                </button>
-
-                <button
-                  type="button"
                   aria-label={`Appel audio avec ${c.name}`}
                   title="Appel audio"
                   onClick={() =>
@@ -410,11 +495,12 @@ export function ContactsScreen() {
 
                 <button
                   type="button"
-                  aria-label="Supprimer ce contact"
-                  onClick={() => void removeContact(c.id)}
-                  className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm text-light-error hover:bg-light-error-container cursor-pointer"
+                  aria-label={`Options pour ${c.name}`}
+                  title="Options"
+                  onClick={() => openContactOptions(c)}
+                  className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm border-2 border-light-on-background dark:border-dark-outline bg-light-surface-container-low dark:bg-dark-surface-container hover:bg-pop-yellow hover:text-light-on-background cursor-pointer"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <SlidersHorizontal className="w-4 h-4" />
                 </button>
               </div>
             </article>
@@ -642,6 +728,118 @@ export function ContactsScreen() {
             </button>
           </div>
         </div>
+      )}
+
+      {/* Persona 3 Reload Options Menu for Selected Contact */}
+      {optionsContact && (
+        <PersonaOptionsModal
+          open={Boolean(optionsContact)}
+          onClose={() => {
+            setOptionsContact(null);
+            setContactOptionPanel(null);
+          }}
+          badgeLabel="Options Ami"
+          title={optionsContact.name}
+          options={contactPersonaOptions}
+          activeOptionId={contactOptionPanel}
+          onBackToMenu={() => setContactOptionPanel(null)}
+          onSelectOption={(id) => {
+            if (id === "personnaliser") {
+              triggerPopSound("sticker");
+              setContactOptionPanel("personnaliser");
+              return;
+            }
+            const target = optionsContact;
+            setOptionsContact(null);
+            setContactOptionPanel(null);
+            if (id === "bulle") {
+              openBubbleForContact(target);
+            } else if (id === "favori") {
+              void toggleContactFavorite(target.id, !target.favorite);
+              showToast(target.favorite ? "Retiré des favoris." : "Ajouté aux favoris !");
+            } else if (id === "audio") {
+              void requestCall("audio", {
+                contactName: target.name,
+                avatarKey: target.avatarKey,
+                subtitle: target.online ? "En ligne" : "Hors ligne"
+              });
+            } else if (id === "video") {
+              void requestCall("video", {
+                contactName: target.name,
+                avatarKey: target.avatarKey,
+                subtitle: target.online ? "En ligne" : "Hors ligne"
+              });
+            } else if (id === "supprimer") {
+              void removeContact(target.id);
+              showToast("Contact supprimé.");
+            }
+          }}
+          footerAction={
+            contactOptionPanel === "personnaliser" ? (
+              <button
+                type="button"
+                disabled={savingContactEdit}
+                onClick={() => void handleSaveContactMeta()}
+                className="min-h-[40px] px-4 py-1.5 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-xs uppercase font-bold disabled:opacity-60 cursor-pointer"
+              >
+                {savingContactEdit ? "..." : "Enregistrer"}
+              </button>
+            ) : undefined
+          }
+          renderPanel={(panelId) => {
+            if (panelId !== "personnaliser") return null;
+            return (
+              <div className="flex flex-col gap-3.5">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={resolveAvatarSrc(optionsContact.avatarKey, editContactPhoto)}
+                    alt={optionsContact.name}
+                    className="w-16 h-16 rounded-xl object-cover border-2 border-light-on-background bg-white shrink-0"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md bg-pop-yellow text-light-on-background border-2 border-light-on-background font-label text-xs uppercase font-bold cursor-pointer">
+                      <Camera className="w-3.5 h-3.5" />
+                      <span>Photo perso</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleContactPhotoUpload(e.target.files?.[0]);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {editContactPhoto && (
+                      <button
+                        type="button"
+                        onClick={() => setEditContactPhoto("")}
+                        className="min-h-[40px] px-3 py-1.5 rounded-md border-2 border-light-error text-light-error font-label text-xs uppercase cursor-pointer"
+                      >
+                        Retirer
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="editContactNoteInput" className="font-label text-[11px] uppercase text-light-on-surface-variant">
+                    Note ({editContactNote.length}/{FIELD_LIMITS.contactNoteMax})
+                  </label>
+                  <input
+                    id="editContactNoteInput"
+                    type="text"
+                    maxLength={FIELD_LIMITS.contactNoteMax}
+                    value={editContactNote}
+                    onChange={(e) => setEditContactNote(e.target.value)}
+                    placeholder="Petite note..."
+                    className="px-3 py-2.5 rounded-md bg-light-surface-container-low dark:bg-dark-surface-container border-2 border-light-on-background text-sm outline-none"
+                  />
+                </div>
+              </div>
+            );
+          }}
+        />
       )}
     </main>
   );
