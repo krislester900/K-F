@@ -338,11 +338,15 @@ export function SalonScreen() {
         }
       );
     });
-    if (mapped.length === 0 && selfBubble) {
-      return [selfBubble];
-    }
-    return mapped;
-  }, [activeSalon, peopleBubbles, selfBubble]);
+    // My own profile/bubble stays OUTSIDE the discussion (top strip only):
+    // never show myself in the in-conversation participants bar.
+    return mapped.filter(
+      (p) =>
+        !p.isSelf &&
+        p.userUid !== user?.uid &&
+        (p.userUid || p.name.toLowerCase() !== (profile?.displayName || "").toLowerCase())
+    );
+  }, [activeSalon, peopleBubbles, profile?.displayName, user?.uid]);
 
   const watcherBubbles = useMemo(() => {
     const list = activeSalon?.watcherNames || [];
