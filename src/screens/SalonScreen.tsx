@@ -597,34 +597,17 @@ export function SalonScreen() {
     const playKey = `strip-${person.id}`;
     const isPlaying = playingMusicId === playKey;
     return (
-      <div key={person.id} className="shrink-0 flex flex-col items-center justify-end gap-1 min-w-[76px]">
-        <ComicThoughtCloud
-          person={person}
-          isPlaying={isPlaying}
-          highlight={variant !== "discover"}
-          onOpenModal={() => {
-            triggerPopSound("tap");
-            setSelectedBubblePerson(person);
-          }}
-          onToggleMusic={() =>
-            togglePersonMusic(playKey, person.thoughtMusicPreset, {
-              url: person.thoughtMusicUrl,
-              title: person.thoughtMusicTitle,
-              personName: person.name
-            })
-          }
-        />
-
+      <div key={person.id} className="shrink-0 relative min-w-[132px] h-[74px] flex items-end">
         <button
           type="button"
           onClick={() => {
             triggerPopSound("tap");
             setSelectedBubblePerson(person);
           }}
-          className="flex flex-col items-center gap-1 group cursor-pointer"
+          className="flex flex-col items-center gap-1 group cursor-pointer z-10"
         >
           <div
-            className={`w-12 h-12 rounded-xl overflow-hidden border-2 transition-transform group-hover:-translate-y-0.5 ${
+            className={`w-11 h-11 rounded-xl overflow-hidden border-2 transition-transform group-hover:-translate-y-0.5 ${
               variant === "self"
                 ? "border-light-primary ring-2 ring-pop-pink"
                 : variant === "chat"
@@ -638,10 +621,29 @@ export function SalonScreen() {
               className="w-full h-full object-cover"
             />
           </div>
-          <span className="font-label text-[10px] truncate max-w-[80px] text-center">
+          <span className="font-label text-[10px] truncate max-w-[72px] text-center">
             {variant === "self" ? "Ma bulle" : person.name.split(/\s+/)[0]}
           </span>
         </button>
+
+        <div className="absolute left-[38px] bottom-[30px] z-20 pointer-events-auto">
+          <ComicThoughtCloud
+            person={person}
+            isPlaying={isPlaying}
+            highlight={variant !== "discover"}
+            onOpenModal={() => {
+              triggerPopSound("tap");
+              setSelectedBubblePerson(person);
+            }}
+            onToggleMusic={() =>
+              togglePersonMusic(playKey, person.thoughtMusicPreset, {
+                url: person.thoughtMusicUrl,
+                title: person.thoughtMusicTitle,
+                personName: person.name
+              })
+            }
+          />
+        </div>
       </div>
     );
   };
@@ -1270,40 +1272,42 @@ export function SalonScreen() {
                 {(conversationParticipants.length > 0 || watcherBubbles.length > 0) && (
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     {conversationParticipants.length > 0 && (
-                      <div className="flex items-end gap-3 overflow-x-auto py-1">
+                      <div className="flex items-end gap-4 overflow-x-auto pt-10 pb-1">
                         {conversationParticipants.map((p) => {
                           const playKey = `header-${p.id}`;
                           const isPlaying = playingMusicId === playKey;
                           return (
-                            <div key={p.id} className="shrink-0 flex flex-col items-center justify-end gap-1">
-                              <ComicThoughtCloud
-                                person={p}
-                                variant="compact"
-                                highlight
-                                isPlaying={isPlaying}
-                                onOpenModal={() => setSelectedBubblePerson(p)}
-                                onToggleMusic={() =>
-                                  togglePersonMusic(playKey, p.thoughtMusicPreset, {
-                                    url: p.thoughtMusicUrl,
-                                    title: p.thoughtMusicTitle,
-                                    personName: p.name
-                                  })
-                                }
-                              />
+                            <div key={p.id} className="shrink-0 relative min-w-[132px] h-[42px] flex items-end">
                               <button
                                 type="button"
                                 onClick={() => setSelectedBubblePerson(p)}
-                                className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-on-background/40 dark:border-dark-outline cursor-pointer"
+                                className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container border border-light-on-background/40 dark:border-dark-outline cursor-pointer relative z-10"
                               >
                                 <img
                                   src={resolveAvatarSrc(p.avatarKey, p.photoDataUrl)}
                                   alt={p.name}
                                   className="w-6 h-6 rounded-sm object-cover border border-light-on-background"
                                 />
-                                <span className="font-title text-[11px] font-bold truncate max-w-[90px]">
+                                <span className="font-title text-[11px] font-bold truncate max-w-[72px]">
                                   {p.name.split(/\s+/)[0]}
                                 </span>
                               </button>
+                              <div className="absolute left-[52px] bottom-[24px] z-20">
+                                <ComicThoughtCloud
+                                  person={p}
+                                  variant="compact"
+                                  highlight
+                                  isPlaying={isPlaying}
+                                  onOpenModal={() => setSelectedBubblePerson(p)}
+                                  onToggleMusic={() =>
+                                    togglePersonMusic(playKey, p.thoughtMusicPreset, {
+                                      url: p.thoughtMusicUrl,
+                                      title: p.thoughtMusicTitle,
+                                      personName: p.name
+                                    })
+                                  }
+                                />
+                              </div>
                             </div>
                           );
                         })}
