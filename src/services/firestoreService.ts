@@ -22,6 +22,7 @@ import {
   type BannerColor,
   type DumpKind,
   type FocusMode,
+  type Salon,
   type StickerShape,
   type UserPrivateSettings,
   type UserProfile
@@ -433,6 +434,29 @@ export async function deleteSalon(salonId: string): Promise<void> {
   }
 }
 
+/**
+ * Delete a conversation for the current user: owners delete the salon for
+ * everyone; other members leave it (removed from memberIds, so it disappears
+ * from their list and they lose access to its messages).
+ */
+export async function deleteSalonForUser(salon: Salon, uid: string, displayName?: string): Promise<void> {
+  if (salon.ownerId === uid) {
+    await deleteSalon(salon.id);
+    return;
+  }
+  try {
+    await updateDoc(doc(db, "salons", salon.id), {
+      memberIds: (salon.memberIds || []).filter((id) => id !== uid),
+      memberNames: (salon.memberNames || []).filter(
+        (n) => !displayName || n.toLowerCase() !== displayName.toLowerCase()
+      ),
+      updatedAt: serverTimestamp()
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `salons/${salon.id}`);
+  }
+}
+
 export async function fetchRecentSalonMessages(
   salonId: string,
   maxItems = 6
@@ -522,7 +546,9 @@ export async function sendSalonMessage(
       audioDurationSec: Math.max(0, Math.min(300, Math.round(input.audioDurationSec || 0))),
       audioDataUrl: (input.audioDataUrl || "").slice(0, 60000),
       mentions,
-      readByOwner: input.readByOwner,
+      // A message is unread until the other participant actually opens the
+      // conversation (see markSalonMessagesRead). Never mark it read on send.
+      readByOwner: false,
       createdAt: serverTimestamp()
     });
   } catch (error) {
@@ -534,6 +560,52 @@ export async function sendSalonMessage(
     await updateDoc(doc(db, "salons", salonId), salonPatch);
   } catch (error) {
     console.error("Salon preview update failed (message was sent):", error instanceof Error ? error.message : String(error));
+  }
+}
+
+let presenceWarned = false;
+
+/** Best-effort presence heartbeat. Never throws (e.g. before rules deploy). */
+export async function touchPresence(uid: string, state: "online" | "offline"): Promise<void> {
+  const ref = doc(db, "presence", uid);
+  try {
+    await updateDoc(ref, {
+      state,
+      lastSeenAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+  } catch {
+    try {
+      await setDoc(ref, {
+        uid,
+        state,
+        lastSeenAt: serverTimestamp(),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    } catch (error) {
+      if (!presenceWarned) {
+        presenceWarned = true;
+        console.warn("Presence update unavailable:", error instanceof Error ? error.message : String(error));
+      }
+    }
+  }
+}
+
+/** Mark messages as read by the current viewer. Best-effort, never throws. */
+export async function markSalonMessagesRead(salonId: string, messageIds: string[]): Promise<void> {
+  const ids = Array.from(new Set(messageIds)).filter(Boolean);
+  if (ids.length === 0) return;
+  try {
+    for (let i = 0; i < ids.length; i += 100) {
+      const batch = writeBatch(db);
+      for (const id of ids.slice(i, i + 100)) {
+        batch.update(doc(db, "salons", salonId, "messages", id), { readByOwner: true });
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    console.warn("Mark messages read failed:", error instanceof Error ? error.message : String(error));
   }
 }
 

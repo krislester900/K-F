@@ -28,6 +28,32 @@ export function formatBytesMo(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} Ko`;
 }
 
+function inferVideoMime(file: File): string {
+  if (file.type && file.type.startsWith("video/")) return file.type;
+  const ext = file.name.split(".").pop()?.toLowerCase();
+  switch (ext) {
+    case "mov":
+      return "video/quicktime";
+    case "webm":
+      return "video/webm";
+    case "3gp":
+      return "video/3gpp";
+    case "mkv":
+      return "video/x-matroska";
+    case "ogv":
+    case "ogg":
+      return "video/ogg";
+    default:
+      return "video/mp4";
+  }
+}
+
+function withVideoMime(dataUrl: string, mime: string): string {
+  if (!dataUrl.startsWith("data:")) return dataUrl;
+  if (/^data:video\//i.test(dataUrl)) return dataUrl;
+  return dataUrl.replace(/^data:[^;,]*;/, `data:${mime};`);
+}
+
 function readBlobAsDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -201,7 +227,10 @@ async function transcodeOnce(
 
     const blob = await stoppedPromise;
     onProgress?.(100);
-    const videoDataUrl = await readBlobAsDataUrl(blob);
+    const videoDataUrl = withVideoMime(
+      await readBlobAsDataUrl(blob),
+      blob.type && blob.type.startsWith("video/") ? blob.type : "video/webm"
+    );
 
     return {
       videoDataUrl,
@@ -225,7 +254,7 @@ export async function prepareVideoForStatus(
 
   // If already compact enough to fit directly inside a Firestore document & under 5 Mo quota
   if (file.size <= 380 * 1024) {
-    const rawDataUrl = await readBlobAsDataUrl(file);
+    const rawDataUrl = withVideoMime(await readBlobAsDataUrl(file), inferVideoMime(file));
     if (rawDataUrl.length <= CLOUD_VIDEO_DATAURL_LIMIT) {
       onProgress?.(100);
       return {

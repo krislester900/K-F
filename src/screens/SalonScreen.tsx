@@ -20,26 +20,29 @@ import {
   Star,
   Trash2,
   UserPlus,
+  UserX,
   Users,
   Video,
   VideoOff,
   Volume2,
   X
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PersonaOptionsModal, type PersonaOptionItem } from "../components/PersonaOptionsModal";
 import { ARTWORK_CATALOG, resolveAvatarSrc } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import {
   createSalon,
-  deleteSalon,
+  deleteSalonForUser,
   deleteSalonMessage,
   fetchRecentSalonMessages,
+  markSalonMessagesRead,
+  removeContact,
   sendSalonMessage,
   updateSalonMeta
 } from "../services/firestoreService";
 import { compressImageFileToDataUrl } from "../utils/device";
-import { FIELD_LIMITS, type PersonBubbleProfile, type SalonMessage, type Sticker } from "../types/models";
+import { FIELD_LIMITS, type PersonBubbleProfile, type Salon, type SalonMessage, type Sticker } from "../types/models";
 import {
   createVoiceRecorderSession,
   playCallTone,
@@ -59,6 +62,7 @@ export function SalonScreen() {
     salons,
     contacts,
     communityUsers,
+    isUserOnline,
     activeSalonId,
     setActiveSalonId,
     pendingCall,
@@ -86,6 +90,9 @@ export function SalonScreen() {
   const [showInChatSearch, setShowInChatSearch] = useState(false);
   const [inChatQuery, setInChatQuery] = useState("");
   const [confirmDeleteSalon, setConfirmDeleteSalon] = useState(false);
+  const [confirmDeleteContact, setConfirmDeleteContact] = useState(false);
+  const [confirmPeekDelete, setConfirmPeekDelete] = useState(false);
+  const markReadKeyRef = useRef<string>("");
 
   // Quick New Group Modal inside Salons
   const [showNewGroupModal, setShowNewGroupModal] = useState(false);
@@ -136,6 +143,56 @@ export function SalonScreen() {
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const activeSalon = salons.find((s) => s.id === activeSalonId) || salons[0] || null;
   const peekSalon = useMemo(() => salons.find((s) => s.id === peekSalonId) || null, [salons, peekSalonId]);
+
+  // For direct salons created by the other person, salon.name is MY name
+  // (the creator stored their contact name for me). Always display the
+  // OTHER participant instead, resolved by memberIds.
+  const getSalonOtherUid = useCallback(
+    (s: Salon): string | null => {
+      if (!user || s.category !== "direct") return null;
+      return s.memberIds.find((id) => id !== user.uid) || null;
+    },
+    [user?.uid]
+  );
+
+  const getSalonDisplayName = useCallback(
+    (s: Salon): string => {
+      const otherUid = getSalonOtherUid(s);
+      if (!otherUid) return s.name;
+      const otherUser = communityUsers.find((u) => u.uid === otherUid);
+      if (otherUser?.displayName) return otherUser.displayName;
+      const otherContact = contacts.find((c) => c.userUid === otherUid);
+      if (otherContact?.name) return otherContact.name;
+      const namedOther = (s.memberNames || []).find(
+        (n) => n.toLowerCase() !== (profile?.displayName || "").toLowerCase()
+      );
+      return namedOther || s.name;
+    },
+    [getSalonOtherUid, communityUsers, contacts, profile?.displayName]
+  );
+
+  const getSalonAvatarSrc = useCallback(
+    (s: Salon): string => {
+      const otherUid = getSalonOtherUid(s);
+      if (otherUid) {
+        const otherUser = communityUsers.find((u) => u.uid === otherUid);
+        if (otherUser) return resolveAvatarSrc(otherUser.avatarKey, otherUser.photoDataUrl);
+        const otherContact = contacts.find((c) => c.userUid === otherUid);
+        if (otherContact) return resolveAvatarSrc(otherContact.avatarKey, otherContact.photoDataUrl);
+      }
+      return resolveAvatarSrc(s.avatarKey, s.photoDataUrl);
+    },
+    [getSalonOtherUid, communityUsers, contacts]
+  );
+
+  const activeSalonOtherUid = activeSalon ? getSalonOtherUid(activeSalon) : null;
+  const activeSalonContact = activeSalonOtherUid
+    ? contacts.find((c) => c.userUid === activeSalonOtherUid) ||
+      contacts.find(
+        (c) => c.name.toLowerCase() === getSalonDisplayName(activeSalon!).toLowerCase()
+      ) ||
+      null
+    : null;
 
   // Backfill legacy salons: older salons were created with only the owner in
   // memberIds, so other participants never received messages in realtime.
@@ -223,19 +280,40 @@ export function SalonScreen() {
     const q = threadSearch.trim().toLowerCase();
     return salons.filter((s) => {
       const matchesSearch =
-        !q || s.name.toLowerCase().includes(q) || s.lastMessageText.toLowerCase().includes(q);
+        !q ||
+        s.name.toLowerCase().includes(q) ||
+        getSalonDisplayName(s).toLowerCase().includes(q) ||
+        s.lastMessageText.toLowerCase().includes(q);
       if (!matchesSearch) return false;
       if (threadFilter === "pinned") return s.pinned;
       if (threadFilter === "group") return s.category === "group";
       return true;
     });
-  }, [salons, threadSearch, threadFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salons, threadSearch, threadFilter, getSalonDisplayName]);
 
   const visibleMessages = useMemo(() => {
     const q = inChatQuery.trim().toLowerCase();
     if (!q) return messages;
     return messages.filter((m) => m.text.toLowerCase().includes(q));
   }, [messages, inChatQuery]);
+
+  // Read receipts: mark messages as read only when this conversation is
+  // actually open on screen (this screen is mounted only on "salon") and
+  // the viewer has read receipts enabled. Never on send.
+  useEffect(() => {
+    if (!activeSalonId || !user || activeSalon?.id !== activeSalonId) return;
+    if (settings?.readReceipts === false) return;
+    const personalOnly = (activeSalon.memberIds?.length || 0) <= 1;
+    const unreadIds = messages
+      .filter((m) => !m.readByOwner && (m.ownerId !== user.uid || personalOnly))
+      .map((m) => m.id);
+    if (unreadIds.length === 0) return;
+    const key = `${activeSalonId}:${unreadIds.join(",")}`;
+    if (markReadKeyRef.current === key) return;
+    markReadKeyRef.current = key;
+    void markSalonMessagesRead(activeSalonId, unreadIds);
+  }, [messages, activeSalonId, activeSalon?.id, activeSalon?.memberIds, user?.uid, settings?.readReceipts]);
 
   const selfBubble = useMemo(() => peopleBubbles.find((p) => p.isSelf) || null, [peopleBubbles]);
   const activeChatBubbles = useMemo(() => peopleBubbles.filter((p) => !p.isSelf && p.hasChat), [peopleBubbles]);
@@ -314,10 +392,12 @@ export function SalonScreen() {
     setPeekSalonId(null);
     setPeekMessages([]);
     setPeekLoading(false);
+    setConfirmPeekDelete(false);
   };
 
   const openPeek = async (salonId: string) => {
     setPeekSalonId(salonId);
+    setConfirmPeekDelete(false);
     setPeekLoading(true);
     setPeekMessages([]);
     peekSuppressClickRef.current = true;
@@ -702,18 +782,29 @@ export function SalonScreen() {
           icon: Video,
           directAction: true
         },
-        ...(activeSalon.ownerId === user?.uid
+        ...(activeSalonContact
           ? [
               {
-                id: "supprimer",
-                label: "SUPPRIMER",
-                hint: "Supprimer ce salon de discussion",
+                id: "supprimer-contact",
+                label: "SUPPRIMER LE CONTACT",
+                hint: `Retirer ${activeSalonContact.name} de tes contacts`,
                 accentClass: "bg-pop-pink",
-                icon: Trash2,
+                icon: UserX,
                 directAction: true
               }
             ]
-          : [])
+          : []),
+        {
+          id: "supprimer",
+          label: activeSalon.ownerId === user?.uid ? "SUPPRIMER LE SALON" : "QUITTER LA CONVERSATION",
+          hint:
+            activeSalon.ownerId === user?.uid
+              ? "Supprimer ce salon de discussion pour tout le monde"
+              : "Retirer cette conversation de ta liste",
+          accentClass: "bg-pop-pink",
+          icon: Trash2,
+          directAction: true
+        }
       ]
     : [];
 
@@ -1186,16 +1277,27 @@ export function SalonScreen() {
                           : "bg-transparent border-transparent hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container"
                       }`}
                     >
-                      <img
-                        src={resolveAvatarSrc(s.avatarKey, s.photoDataUrl)}
-                        alt={s.name}
-                        loading="lazy"
-                        decoding="async"
-                        className="w-10 h-10 rounded-md object-cover border-2 border-light-on-background shrink-0"
-                      />
+                      <div className="relative shrink-0">
+                        <img
+                          src={getSalonAvatarSrc(s)}
+                          alt={getSalonDisplayName(s)}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-10 h-10 rounded-md object-cover border-2 border-light-on-background"
+                        />
+                        {(() => {
+                          const otherUid = getSalonOtherUid(s);
+                          return otherUid && isUserOnline(otherUid) ? (
+                            <span
+                              aria-label="En ligne"
+                              className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white"
+                            />
+                          ) : null;
+                        })()}
+                      </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-1">
-                          <span className="font-title font-bold text-sm truncate">{s.name}</span>
+                          <span className="font-title font-bold text-sm truncate">{getSalonDisplayName(s)}</span>
                           {s.pinned && <Star className="w-3 h-3 shrink-0" fill="currentColor" />}
                         </div>
                         <p
@@ -1401,17 +1503,21 @@ export function SalonScreen() {
                       <ArrowLeft className="w-4 h-4" />
                     </button>
                     <img
-                      src={resolveAvatarSrc(activeSalon.avatarKey, activeSalon.photoDataUrl)}
-                      alt={activeSalon.name}
+                      src={getSalonAvatarSrc(activeSalon)}
+                      alt={getSalonDisplayName(activeSalon)}
                       className="w-9 h-9 rounded-md object-cover border-2 border-light-on-background bg-white shrink-0"
                     />
                     <div className="min-w-0">
-                      <h2 className="font-headline text-base sm:text-lg font-bold truncate">{activeSalon.name}</h2>
-                      {activeSalon.statusText && (
+                      <h2 className="font-headline text-base sm:text-lg font-bold truncate">{getSalonDisplayName(activeSalon)}</h2>
+                      {activeSalonOtherUid && isUserOnline(activeSalonOtherUid) ? (
+                        <p className="font-label text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 truncate">
+                          En ligne
+                        </p>
+                      ) : activeSalon.statusText ? (
                         <p className="font-label text-[10px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                           {activeSalon.statusText}
                         </p>
-                      )}
+                      ) : null}
                     </div>
                   </div>
 
@@ -1552,9 +1658,11 @@ export function SalonScreen() {
               {confirmDeleteSalon && (
                 <div className="px-4 py-2.5 bg-light-error-container text-light-on-error-container border-b-2 border-light-error flex items-center justify-between gap-2">
                   <span className="font-body text-xs font-semibold">
-                    Supprimer le salon &laquo; {activeSalon.name} &raquo; ?
+                    {activeSalon.ownerId === user?.uid
+                      ? `Supprimer le salon « ${getSalonDisplayName(activeSalon)} » ?`
+                      : `Quitter la conversation avec ${getSalonDisplayName(activeSalon)} ? Elle disparaîtra de ta liste.`}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteSalon(false)}
@@ -1565,14 +1673,49 @@ export function SalonScreen() {
                     <button
                       type="button"
                       onClick={() => {
-                        void deleteSalon(activeSalon.id)
+                        const isOwner = activeSalon.ownerId === user?.uid;
+                        void deleteSalonForUser(activeSalon, user!.uid, profile?.displayName)
                           .then(() => {
                             setConfirmDeleteSalon(false);
                             setMobileShowChat(false);
-                            showToast("Salon supprimé.");
+                            showToast(isOwner ? "Salon supprimé." : "Conversation quittée.");
                           })
                           .catch((err) => {
                             showToast(err instanceof Error ? err.message : "Suppression du salon impossible.");
+                          });
+                      }}
+                      className="px-3 py-1 rounded-sm bg-light-error text-white border border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
+                    >
+                      {activeSalon.ownerId === user?.uid ? "Supprimer" : "Quitter"}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Delete Contact Confirm (from within the discussion) */}
+              {confirmDeleteContact && activeSalonContact && (
+                <div className="px-4 py-2.5 bg-light-error-container text-light-on-error-container border-b-2 border-light-error flex items-center justify-between gap-2">
+                  <span className="font-body text-xs font-semibold">
+                    Supprimer le contact « {activeSalonContact.name} » ? La conversation restera dans tes salons.
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteContact(false)}
+                      className="px-3 py-1 rounded-sm bg-white text-light-on-background border border-light-on-background font-label text-xs uppercase cursor-pointer"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void removeContact(activeSalonContact.id)
+                          .then(() => {
+                            setConfirmDeleteContact(false);
+                            showToast("Contact supprimé.");
+                          })
+                          .catch((err) => {
+                            showToast(err instanceof Error ? err.message : "Suppression du contact impossible.");
                           });
                       }}
                       className="px-3 py-1 rounded-sm bg-light-error text-white border border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
@@ -1890,7 +2033,7 @@ export function SalonScreen() {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Aperçu de ${peekSalon.name}`}
+          aria-label={`Aperçu de ${getSalonDisplayName(peekSalon)}`}
           className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 persona-backdrop-in"
           onClick={closePeek}
         >
@@ -1901,13 +2044,13 @@ export function SalonScreen() {
             <div className="px-4 py-3 bg-pop-yellow text-light-on-background border-b-2 border-light-on-background flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <img
-                  src={resolveAvatarSrc(peekSalon.avatarKey, peekSalon.photoDataUrl)}
-                  alt={peekSalon.name}
+                  src={getSalonAvatarSrc(peekSalon)}
+                  alt={getSalonDisplayName(peekSalon)}
                   className="w-11 h-11 rounded-md object-cover border-2 border-light-on-background bg-white shrink-0"
                 />
                 <div className="min-w-0">
                   <p className="font-label text-[10px] uppercase font-bold opacity-80">Aperçu conversation</p>
-                  <h3 className="font-headline text-base sm:text-lg font-bold truncate">{peekSalon.name}</h3>
+                  <h3 className="font-headline text-base sm:text-lg font-bold truncate">{getSalonDisplayName(peekSalon)}</h3>
                   <p className="font-body text-[11px] truncate opacity-80">{peekSalon.statusText || "Salon"}</p>
                 </div>
               </div>
@@ -1955,17 +2098,50 @@ export function SalonScreen() {
               <p className="font-label text-[10px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">
                 Maintenir un salon pour voir l&apos;aperçu
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  const id = peekSalon.id;
-                  closePeek();
-                  handleSelectSalon(id);
-                }}
-                className="min-h-[40px] px-4 py-2 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-[11px] uppercase font-bold cursor-pointer"
-              >
-                Ouvrir
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!confirmPeekDelete) {
+                      setConfirmPeekDelete(true);
+                      return;
+                    }
+                    const target = peekSalon;
+                    const isOwner = target.ownerId === user?.uid;
+                    void deleteSalonForUser(target, user!.uid, profile?.displayName)
+                      .then(() => {
+                        closePeek();
+                        showToast(isOwner ? "Salon supprimé." : "Conversation quittée.");
+                      })
+                      .catch((err) => {
+                        showToast(err instanceof Error ? err.message : "Suppression impossible.");
+                      });
+                  }}
+                  className={`min-h-[40px] px-3 py-2 rounded-md border-2 font-label text-[11px] uppercase font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                    confirmPeekDelete
+                      ? "bg-light-error text-white border-light-on-background"
+                      : "bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-error border-light-error"
+                  }`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {confirmPeekDelete
+                    ? "Confirmer ?"
+                    : peekSalon.ownerId === user?.uid
+                      ? "Supprimer"
+                      : "Quitter"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = peekSalon.id;
+                    closePeek();
+                    handleSelectSalon(id);
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-md bg-light-primary text-light-on-primary border-2 border-light-on-background font-label text-[11px] uppercase font-bold cursor-pointer"
+                >
+                  Ouvrir
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -2080,7 +2256,7 @@ export function SalonScreen() {
             setSalonOptionPanel(null);
           }}
           badgeLabel={activeSalon.category === "group" ? "Options Groupe" : "Options Salon"}
-          title={activeSalon.name}
+          title={getSalonDisplayName(activeSalon)}
           options={salonPersonaOptions}
           activeOptionId={salonOptionPanel}
           onBackToMenu={() => setSalonOptionPanel(null)}
@@ -2109,6 +2285,8 @@ export function SalonScreen() {
               void handleStartCall("video");
             } else if (id === "supprimer") {
               setConfirmDeleteSalon(true);
+            } else if (id === "supprimer-contact") {
+              setConfirmDeleteContact(true);
             }
           }}
           footerAction={

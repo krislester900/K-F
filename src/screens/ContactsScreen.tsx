@@ -32,6 +32,7 @@ export function ContactsScreen() {
   const {
     user,
     contacts,
+    presenceByUid,
     salons,
     communityUsers,
     setActiveSalonId,
@@ -42,6 +43,9 @@ export function ContactsScreen() {
     showToast,
     triggerPopSound
   } = useApp();
+
+  const contactIsOnline = (c: Contact): boolean =>
+    presenceByUid && c.userUid ? (presenceByUid[c.userUid]?.online ?? false) : c.online;
 
   const [searchTerm, setSearchTerm] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "online" | "favorites">("all");
@@ -73,7 +77,7 @@ export function ContactsScreen() {
       c.phone.toLowerCase().includes(q) ||
       c.note.toLowerCase().includes(q);
     if (!matchesSearch) return false;
-    if (filterMode === "online") return c.online;
+    if (filterMode === "online") return contactIsOnline(c);
     if (filterMode === "favorites") return c.favorite;
     return true;
   });
@@ -189,10 +193,10 @@ export function ContactsScreen() {
     const bubble: PersonBubbleProfile = {
       id: `contact-${c.id}`,
       name: c.name,
-      subtitle: c.note || (c.online ? "En ligne" : "Hors ligne"),
+      subtitle: c.note || (contactIsOnline(c) ? "En ligne" : "Hors ligne"),
       avatarKey: c.avatarKey,
       photoDataUrl: c.photoDataUrl,
-      online: c.online,
+      online: contactIsOnline(c),
       hasChat: Boolean(matchedSalon),
       thoughtText: c.thoughtText || "",
       thoughtMusicTitle: c.thoughtMusicTitle || "",
@@ -495,7 +499,7 @@ export function ContactsScreen() {
                     alt={c.name}
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform"
                   />
-                  {c.online && (
+                  {contactIsOnline(c) && (
                     <span className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-light-secondary border border-light-surface-container-lowest" />
                   )}
                 </div>
@@ -522,7 +526,7 @@ export function ContactsScreen() {
                     void requestCall("audio", {
                       contactName: c.name,
                       avatarKey: c.avatarKey,
-                      subtitle: c.online ? "En ligne" : "Hors ligne"
+                      subtitle: contactIsOnline(c) ? "En ligne" : "Hors ligne"
                     })
                   }
                   className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm bg-pop-yellow text-light-on-background border border-light-on-background hover:scale-105 transition-transform cursor-pointer"
@@ -538,7 +542,7 @@ export function ContactsScreen() {
                     void requestCall("video", {
                       contactName: c.name,
                       avatarKey: c.avatarKey,
-                      subtitle: c.online ? "En ligne" : "Hors ligne"
+                      subtitle: contactIsOnline(c) ? "En ligne" : "Hors ligne"
                     })
                   }
                   className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm bg-pop-pink text-light-on-background border border-light-on-background hover:scale-105 transition-transform cursor-pointer"
@@ -552,7 +556,7 @@ export function ContactsScreen() {
                     void handleStartDirectChat(
                       c.name,
                       c.avatarKey,
-                      c.online ? "En ligne" : "Hors ligne",
+                      contactIsOnline(c) ? "En ligne" : "Hors ligne",
                       c.userUid ||
                       otherCommunityUsers.find(
                         (u) =>
@@ -841,13 +845,13 @@ export function ContactsScreen() {
               void requestCall("audio", {
                 contactName: target.name,
                 avatarKey: target.avatarKey,
-                subtitle: target.online ? "En ligne" : "Hors ligne"
+                subtitle: contactIsOnline(target) ? "En ligne" : "Hors ligne"
               });
             } else if (id === "video") {
               void requestCall("video", {
                 contactName: target.name,
                 avatarKey: target.avatarKey,
-                subtitle: target.online ? "En ligne" : "Hors ligne"
+                subtitle: contactIsOnline(target) ? "En ligne" : "Hors ligne"
               });
             } else if (id === "supprimer") {
               void removeContact(target.id)

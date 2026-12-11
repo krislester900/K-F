@@ -39,6 +39,21 @@ export interface UserProfile {
   updatedAt?: Timestamp;
 }
 
+export interface UserPresence {
+  uid: string;
+  state: "online" | "offline";
+  lastSeenAt?: Timestamp;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export interface PresenceInfo {
+  online: boolean;
+  lastSeenAtMs: number;
+}
+
+export const PRESENCE_ONLINE_THRESHOLD_MS = 60_000;
+
 export interface UserPrivateSettings {
   ownerId: string;
   email: string;

@@ -24,20 +24,24 @@ import {
   createSalon,
   ensureUserDocuments,
   purgeLegacyMockData,
+  touchPresence,
   updateUserSettings
 } from "../services/firestoreService";
-import type {
-  AppScreen,
-  Community,
-  Contact,
-  Dump,
-  FocusMode,
-  PersonBubbleProfile,
-  Salon,
-  SalonMessage,
-  Sticker,
-  UserPrivateSettings,
-  UserProfile
+import {
+  PRESENCE_ONLINE_THRESHOLD_MS,
+  type AppScreen,
+  type Community,
+  type Contact,
+  type Dump,
+  type FocusMode,
+  type PersonBubbleProfile,
+  type PresenceInfo,
+  type Salon,
+  type SalonMessage,
+  type Sticker,
+  type UserPresence,
+  type UserPrivateSettings,
+  type UserProfile
 } from "../types/models";
 import {
   dispatchWebNotification,
@@ -88,6 +92,8 @@ interface AppContextValue {
   ) => Promise<void>;
   consumePendingCall: () => void;
   contacts: Contact[];
+  presenceByUid: Record<string, PresenceInfo> | null;
+  isUserOnline: (uid?: string) => boolean | undefined;
   salons: Salon[];
   messages: SalonMessage[];
   dumps: Dump[];
@@ -160,6 +166,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [myStickers, setMyStickers] = useState<Sticker[]>([]);
   const [publicStickers, setPublicStickers] = useState<Sticker[]>([]);
   const [communityUsers, setCommunityUsers] = useState<UserProfile[]>([]);
+  const [rawPresence, setRawPresence] = useState<Record<string, UserPresence> | null>(null);
+  const [presenceNow, setPresenceNow] = useState<number>(() => Date.now());
   const [selectedBubblePerson, setSelectedBubblePerson] = useState<PersonBubbleProfile | null>(null);
   const [synthPlayingId, setSynthPlayingId] = useState<string | null>(null);
   const [activeYoutubeTrack, setActiveYoutubeTrack] = useState<ActiveYoutubeTrack | null>(null);
@@ -529,6 +537,80 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => unsub();
   }, [authReady, uid, activeSalonId]);
 
+  // --- Online presence: my heartbeat + everyone's presence docs ---
+  useEffect(() => {
+    if (!authReady || !uid) return;
+    void touchPresence(uid, "online");
+    const interval = window.setInterval(() => {
+      if (!document.hidden) void touchPresence(uid, "online");
+    }, 20_000);
+    const onVisible = () => {
+      if (!document.hidden) void touchPresence(uid, "online");
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    const onPageHide = () => {
+      void touchPresence(uid, "offline");
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pagehide", onPageHide);
+      void touchPresence(uid, "offline");
+    };
+  }, [authReady, uid]);
+
+  useEffect(() => {
+    if (!authReady || !uid) {
+      setRawPresence(null);
+      return;
+    }
+    const q = query(collection(db, "presence"), limit(100));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const map: Record<string, UserPresence> = {};
+        for (const d of snap.docs) {
+          const data = d.data() as UserPresence;
+          const presUid = data.uid || d.id;
+          map[presUid] = { ...data, uid: presUid };
+        }
+        setRawPresence(map);
+      },
+      (err) => {
+        console.warn("Presence listener unavailable:", err.message);
+      }
+    );
+    return () => unsub();
+  }, [authReady, uid]);
+
+  useEffect(() => {
+    if (!uid) return;
+    const interval = window.setInterval(() => setPresenceNow(Date.now()), 15_000);
+    return () => window.clearInterval(interval);
+  }, [uid]);
+
+  const presenceByUid = useMemo<Record<string, PresenceInfo> | null>(() => {
+    if (!rawPresence) return null;
+    const out: Record<string, PresenceInfo> = {};
+    for (const [presUid, p] of Object.entries(rawPresence)) {
+      const lastSeenAtMs = p.lastSeenAt?.toMillis?.() ?? 0;
+      out[presUid] = {
+        online: p.state === "online" && lastSeenAtMs > 0 && presenceNow - lastSeenAtMs < PRESENCE_ONLINE_THRESHOLD_MS,
+        lastSeenAtMs
+      };
+    }
+    return out;
+  }, [rawPresence, presenceNow]);
+
+  const isUserOnline = useCallback(
+    (presUid?: string): boolean | undefined => {
+      if (!presenceByUid || !presUid) return undefined;
+      return presenceByUid[presUid]?.online;
+    },
+    [presenceByUid]
+  );
+
   const stickers = useMemo(() => {
     const map = new Map<string, Sticker>();
     for (const s of myStickers) map.set(s.id, s);
@@ -580,13 +662,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
             (!!c.phone &&
               (u.handle || "").replace(/^@/, "").toLowerCase() === c.phone.replace(/^@/, "").toLowerCase())
         );
+      const resolvedPresenceUid = c.userUid || matchedUser?.uid;
+      const contactOnline =
+        presenceByUid && resolvedPresenceUid
+          ? (presenceByUid[resolvedPresenceUid]?.online ?? false)
+          : c.online;
       list.push({
         id: `contact-${c.id}`,
         name: c.name,
-        subtitle: c.note || (c.online ? "En ligne" : "Hors ligne"),
+        subtitle: c.note || (contactOnline ? "En ligne" : "Hors ligne"),
         avatarKey: c.avatarKey,
         photoDataUrl: c.photoDataUrl,
-        online: c.online,
+        online: contactOnline,
         hasChat: Boolean(matchedSalon),
         thoughtText: c.thoughtText || "",
         thoughtMusicTitle: c.thoughtMusicTitle || "",
@@ -608,7 +695,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         subtitle: u.moodTag || "Membre",
         avatarKey: u.avatarKey,
         photoDataUrl: u.photoDataUrl,
-        online: true,
+        online: presenceByUid ? (presenceByUid[u.uid]?.online ?? false) : true,
         hasChat: Boolean(matchedSalon),
         thoughtText: u.thoughtText || "",
         thoughtMusicTitle: u.thoughtMusicTitle || "",
@@ -620,7 +707,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     return list;
-  }, [profile, contacts, communityUsers, salons, uid]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile, contacts, communityUsers, salons, uid, presenceByUid]);
 
   const setThemeMode = useCallback(
     async (mode: "light" | "dark") => {
@@ -807,6 +895,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     requestCall,
     consumePendingCall,
     contacts,
+    presenceByUid,
+    isUserOnline,
     salons,
     messages,
     dumps,

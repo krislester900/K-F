@@ -42,7 +42,7 @@ export function getArtworkSrc(key: string | undefined): string {
 const SAFE_IMAGE_DATA_URL_REGEX =
   /^data:image\/(jpeg|jpg|png|webp|gif)(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,32}){0,2};base64,[A-Za-z0-9+/=]+$/;
 const SAFE_VIDEO_DATA_URL_REGEX =
-  /^data:video\/[a-zA-Z0-9.+-]{1,32}(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,48}){0,2};base64,[A-Za-z0-9+/=]+$/;
+  /^data:(video\/[a-zA-Z0-9.+-]{1,32}|application\/octet-stream)(;[^;]{0,80}){0,3};base64,[A-Za-z0-9+/=]+$/i;
 
 export function resolveSafeImageDataUrl(raw?: string): string {
   if (!raw || typeof raw !== "string") return "";
@@ -51,7 +51,15 @@ export function resolveSafeImageDataUrl(raw?: string): string {
 
 export function resolveSafeVideoDataUrl(raw?: string): string {
   if (!raw || typeof raw !== "string") return "";
-  return SAFE_VIDEO_DATA_URL_REGEX.test(raw) ? raw : "";
+  const trimmed = raw.trim();
+  if (trimmed.length > 600_000) return "";
+  // Some browsers store typeless files as data:;base64,… or octet-stream;
+  // the <video> element sniffs the real container, so tolerate those here.
+  const compact = trimmed.replace(/\s+/g, "");
+  const normalized = compact.startsWith("data:;")
+    ? compact.replace(/^data:;/, "data:application/octet-stream;")
+    : compact;
+  return SAFE_VIDEO_DATA_URL_REGEX.test(normalized) ? normalized : "";
 }
 
 export function resolveAvatarSrc(avatarKey?: string, photoDataUrl?: string): string {
