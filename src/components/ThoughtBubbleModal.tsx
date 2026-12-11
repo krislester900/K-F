@@ -190,7 +190,8 @@ export function ThoughtBubbleModal() {
       statusText: selectedBubblePerson.subtitle || "En ligne",
       category: "direct",
       avatarKey: selectedBubblePerson.avatarKey,
-      memberNames: [selectedBubblePerson.name]
+      memberNames: [selectedBubblePerson.name],
+      memberIds: selectedBubblePerson.userUid ? [selectedBubblePerson.userUid] : undefined
     });
     setActiveSalonId(newId);
     setSelectedBubblePerson(null);
@@ -206,7 +207,8 @@ export function ThoughtBubbleModal() {
       salonId: person.salonId,
       contactName: person.isSelf ? undefined : person.name,
       avatarKey: person.avatarKey,
-      subtitle: person.subtitle
+      subtitle: person.subtitle,
+      userUid: person.userUid
     });
   };
 

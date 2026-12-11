@@ -84,7 +84,7 @@ interface AppContextValue {
   pendingCall: { mode: "audio" | "video"; label?: string } | null;
   requestCall: (
     mode: "audio" | "video",
-    opts?: { salonId?: string; contactName?: string; avatarKey?: string; subtitle?: string }
+    opts?: { salonId?: string; contactName?: string; avatarKey?: string; subtitle?: string; userUid?: string }
   ) => Promise<void>;
   consumePendingCall: () => void;
   contacts: Contact[];
@@ -506,14 +506,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setMessages([]);
       return;
     }
+    // Clear previous salon's messages so they never flash in the new conversation.
+    setMessages([]);
     const msgPath = `salons/${activeSalonId}/messages`;
-    const q = query(collection(db, msgPath), orderBy("createdAt", "asc"), limit(100));
+    // Load the most recent 100 messages (desc), then present them chronologically.
+    const q = query(collection(db, msgPath), orderBy("createdAt", "desc"), limit(100));
     const unsub = onSnapshot(
       q,
       (snap) => {
-        setMessages(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SalonMessage, "id">) })));
+        setMessages(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<SalonMessage, "id">) }))
+            .reverse()
+        );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, msgPath)
+      (err) => {
+        // Do not throw from a listener callback: just log so the subscription
+        // error stays visible without crashing the realtime stream handling.
+        console.error("Messages listener error:", err.message);
+      }
     );
     return () => unsub();
   }, [authReady, uid, activeSalonId]);
@@ -715,7 +726,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const requestCall = useCallback(
     async (
       mode: "audio" | "video",
-      opts?: { salonId?: string; contactName?: string; avatarKey?: string; subtitle?: string }
+      opts?: { salonId?: string; contactName?: string; avatarKey?: string; subtitle?: string; userUid?: string }
     ) => {
       if (opts?.salonId) {
         setActiveSalonId(opts.salonId);
@@ -727,12 +738,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (existing) {
           setActiveSalonId(existing.id);
         } else {
+          const resolvedUid =
+            opts.userUid || communityUsers.find((u) => u.displayName.toLowerCase() === contactName.toLowerCase())?.uid;
           const newId = await createSalon(uid, {
             name: contactName,
             statusText: opts.subtitle || "En ligne",
             category: "direct",
             avatarKey: opts.avatarKey || "kris-mascot",
-            memberNames: [contactName]
+            memberNames: [contactName],
+            memberIds: resolvedUid ? [resolvedUid] : undefined
           });
           setActiveSalonId(newId);
         }
@@ -741,7 +755,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       initialRouteDoneRef.current = true;
       setScreen("salon");
     },
-    [uid, salons]
+    [uid, salons, communityUsers]
   );
 
   const openStoryViewer = useCallback((ownerId: string, startDumpId?: string) => {

@@ -58,6 +58,7 @@ export function SalonScreen() {
     settings,
     salons,
     contacts,
+    communityUsers,
     activeSalonId,
     setActiveSalonId,
     pendingCall,
@@ -135,6 +136,25 @@ export function SalonScreen() {
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const activeSalon = salons.find((s) => s.id === activeSalonId) || salons[0] || null;
   const peekSalon = useMemo(() => salons.find((s) => s.id === peekSalonId) || null, [salons, peekSalonId]);
+
+  // Backfill legacy salons: older salons were created with only the owner in
+  // memberIds, so other participants never received messages in realtime.
+  // If I own this salon and a named member's uid is missing, patch it once.
+  useEffect(() => {
+    if (!activeSalon || !user || activeSalon.ownerId !== user.uid) return;
+    if (!activeSalon.memberNames || activeSalon.memberNames.length === 0) return;
+    const resolvedIds = activeSalon.memberNames
+      .map((name) => communityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid)
+      .filter((id): id is string => Boolean(id));
+    const missing = resolvedIds.filter((id) => !activeSalon.memberIds.includes(id));
+    if (missing.length === 0) return;
+    void updateSalonMeta(activeSalon.id, {
+      memberIds: Array.from(new Set([...activeSalon.memberIds, ...missing]))
+    }).catch(() => {
+      // Silent: non-essential migration, will retry on next snapshot/open.
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSalon?.id, activeSalon?.ownerId, activeSalon?.memberNames, communityUsers, user?.uid]);
 
   useEffect(() => {
     const unsub = subscribeVoicePlayback((id) => setPlayingVoiceId(id));
@@ -710,13 +730,17 @@ export function SalonScreen() {
     setCreatingGroup(true);
     try {
       const members = groupMembers;
+      const memberIds = members
+        .map((name) => communityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid)
+        .filter((id): id is string => Boolean(id));
       const id = await createSalon(user.uid, {
         name: groupTitle.trim(),
         statusText: members.length > 0 ? `${members.length} membre${members.length > 1 ? "s" : ""}` : "Groupe ouvert",
         category: "group",
         avatarKey: groupAvatarKey,
         photoDataUrl: groupPhotoDataUrl,
-        memberNames: members
+        memberNames: members,
+        memberIds
       });
       setActiveSalonId(id);
       setMobileShowChat(true);

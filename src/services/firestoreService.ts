@@ -345,12 +345,16 @@ export async function createSalon(
     avatarKey: string;
     photoDataUrl?: string;
     memberNames: string[];
+    memberIds?: string[];
   }
 ): Promise<string> {
   try {
+    const memberIds = Array.from(
+      new Set([uid, ...(input.memberIds || []).filter((id) => typeof id === "string" && id.trim().length > 0)])
+    ).slice(0, 20);
     const ref = await addDoc(collection(db, "salons"), {
       ownerId: uid,
-      memberIds: [uid],
+      memberIds,
       name: clampStr(input.name, FIELD_LIMITS.salonNameMax) || "Nouveau Salon",
       statusText: clampStr(input.statusText, FIELD_LIMITS.salonStatusMax) || "En ligne",
       category: input.category,
@@ -382,6 +386,7 @@ export async function updateSalonMeta(
     photoDataUrl: string;
     watcherNames: string[];
     memberNames: string[];
+    memberIds: string[];
   }>
 ): Promise<void> {
   const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
@@ -393,6 +398,9 @@ export async function updateSalonMeta(
   if (updates.photoDataUrl !== undefined) payload.photoDataUrl = updates.photoDataUrl.slice(0, 35000);
   if (updates.watcherNames !== undefined) payload.watcherNames = updates.watcherNames.slice(0, 20);
   if (updates.memberNames !== undefined) payload.memberNames = updates.memberNames.slice(0, 20);
+  if (updates.memberIds !== undefined) {
+    payload.memberIds = Array.from(new Set(updates.memberIds.filter((id) => typeof id === "string" && id.trim().length > 0))).slice(0, 20);
+  }
 
   try {
     await updateDoc(doc(db, "salons", salonId), payload);
@@ -467,8 +475,25 @@ export async function sendSalonMessage(
           ? `Pensée : ${cleanText}`
           : cleanText;
 
+  const nextWatchers = Array.from(
+    new Set([...(input.currentWatchers || []), ...mentions])
+  ).slice(0, 20);
+
+  const salonPatch: Record<string, unknown> = {
+    lastMessageText: clampStr(summary, 200),
+    lastMessageSender: cleanSender,
+    unreadCount: 0,
+    updatedAt: serverTimestamp()
+  };
+  if (mentions.length > 0) {
+    salonPatch.watcherNames = nextWatchers;
+  }
+
   try {
-    await addDoc(collection(db, msgPath), {
+    // Atomic: the message and the salon preview commit together (or not at all).
+    const batch = writeBatch(db);
+    const messageRef = doc(collection(db, msgPath));
+    batch.set(messageRef, {
       ownerId: uid,
       senderName: cleanSender,
       senderAvatarKey: clampStr(senderAvatarKey, 64) || "kris-mascot",
@@ -484,27 +509,10 @@ export async function sendSalonMessage(
       readByOwner: input.readByOwner,
       createdAt: serverTimestamp()
     });
+    batch.update(doc(db, "salons", salonId), salonPatch);
+    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, msgPath);
-  }
-
-  const nextWatchers = Array.from(
-    new Set([...(input.currentWatchers || []), ...mentions])
-  ).slice(0, 20);
-
-  try {
-    const salonPatch: Record<string, unknown> = {
-      lastMessageText: clampStr(summary, 200),
-      lastMessageSender: cleanSender,
-      unreadCount: 0,
-      updatedAt: serverTimestamp()
-    };
-    if (mentions.length > 0) {
-      salonPatch.watcherNames = nextWatchers;
-    }
-    await updateDoc(doc(db, "salons", salonId), salonPatch);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `salons/${salonId}`);
   }
 }
 

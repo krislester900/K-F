@@ -121,7 +121,7 @@ export function ContactsScreen() {
     }
   };
 
-  const handleStartDirectChat = async (name: string, avatarKey: string, statusText: string) => {
+  const handleStartDirectChat = async (name: string, avatarKey: string, statusText: string, userUid?: string) => {
     if (!user) return;
     const existing = salons.find(
       (s) => s.category === "direct" && s.name.toLowerCase() === name.toLowerCase()
@@ -132,13 +132,16 @@ export function ContactsScreen() {
       setScreen("salon");
       return;
     }
+    const resolvedUid =
+      userUid || otherCommunityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid;
     try {
       const salonId = await createSalon(user.uid, {
         name,
         statusText,
         category: "direct",
         avatarKey,
-        memberNames: [name]
+        memberNames: [name],
+        memberIds: resolvedUid ? [resolvedUid] : undefined
       });
       setActiveSalonId(salonId);
       triggerPopSound("send");
@@ -306,13 +309,17 @@ export function ContactsScreen() {
     setCreatingGroup(true);
     try {
       const members = selectedMembers;
+      const memberIds = members
+        .map((name) => otherCommunityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid)
+        .filter((id): id is string => Boolean(id));
       const salonId = await createSalon(user.uid, {
         name: groupName.trim(),
         statusText: `${Math.max(1, members.length)} membre${members.length > 1 ? "s" : ""}`,
         category: "group",
         avatarKey: groupAvatarKey,
         photoDataUrl: groupPhotoDataUrl,
-        memberNames: members
+        memberNames: members,
+        memberIds
       });
       setActiveSalonId(salonId);
       setShowGroupModal(false);
@@ -331,14 +338,20 @@ export function ContactsScreen() {
 
   const candidateMembers = Array.from(
     new Set([
-      ...contacts.map((c) => ({ name: c.name, avatarKey: c.avatarKey, photoDataUrl: c.photoDataUrl })),
+      ...contacts.map((c) => ({
+        name: c.name,
+        avatarKey: c.avatarKey,
+        photoDataUrl: c.photoDataUrl,
+        uid: otherCommunityUsers.find((u) => u.displayName.toLowerCase() === c.name.toLowerCase())?.uid
+      })),
       ...otherCommunityUsers.map((u) => ({
         name: u.displayName,
         avatarKey: u.avatarKey,
-        photoDataUrl: u.photoDataUrl
+        photoDataUrl: u.photoDataUrl,
+        uid: u.uid
       }))
     ].map((m) => JSON.stringify(m)))
-  ).map((s) => JSON.parse(s) as { name: string; avatarKey: string; photoDataUrl?: string });
+  ).map((s) => JSON.parse(s) as { name: string; avatarKey: string; photoDataUrl?: string; uid?: string });
 
   return (
     <main className="flex-1 p-3.5 sm:p-5 md:p-8 max-w-6xl w-full mx-auto flex flex-col gap-5 sm:gap-6">
@@ -495,7 +508,8 @@ export function ContactsScreen() {
                     void handleStartDirectChat(
                       c.name,
                       c.avatarKey,
-                      c.online ? "En ligne" : "Hors ligne"
+                      c.online ? "En ligne" : "Hors ligne",
+                      otherCommunityUsers.find((u) => u.displayName.toLowerCase() === c.name.toLowerCase())?.uid
                     )
                   }
                   className="flex-1 sm:flex-none min-h-[38px] px-3 py-1.5 rounded-sm bg-light-secondary-container text-light-on-background border border-light-on-background font-label text-[11px] uppercase font-semibold hover:bg-pop-yellow cursor-pointer"
