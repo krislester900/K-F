@@ -114,6 +114,8 @@ export function ContactsScreen() {
       });
       triggerPopSound("sticker");
       showToast(`${u.displayName} ajouté à tes amis !`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Ajout du contact impossible.");
     } finally {
       setAddingUserId(null);
     }
@@ -130,17 +132,21 @@ export function ContactsScreen() {
       setScreen("salon");
       return;
     }
-    const salonId = await createSalon(user.uid, {
-      name,
-      statusText,
-      category: "direct",
-      avatarKey,
-      memberNames: [name]
-    });
-    setActiveSalonId(salonId);
-    triggerPopSound("send");
-    showToast(`Salon ouvert avec ${name}`);
-    setScreen("salon");
+    try {
+      const salonId = await createSalon(user.uid, {
+        name,
+        statusText,
+        category: "direct",
+        avatarKey,
+        memberNames: [name]
+      });
+      setActiveSalonId(salonId);
+      triggerPopSound("send");
+      showToast(`Salon ouvert avec ${name}`);
+      setScreen("salon");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Ouverture du salon impossible.");
+    }
   };
 
   const openBubbleForContact = (c: Contact) => {
@@ -236,6 +242,8 @@ export function ContactsScreen() {
       setContactOptionPanel(null);
       triggerPopSound("sticker");
       showToast("Contact mis à jour !");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Mise à jour impossible.");
     } finally {
       setSavingContactEdit(false);
     }
@@ -314,6 +322,8 @@ export function ContactsScreen() {
       triggerPopSound("sticker");
       showToast(`Groupe créé !`);
       setScreen("salon");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Création du groupe impossible.");
     } finally {
       setCreatingGroup(false);
     }
@@ -755,8 +765,13 @@ export function ContactsScreen() {
             if (id === "bulle") {
               openBubbleForContact(target);
             } else if (id === "favori") {
-              void toggleContactFavorite(target.id, !target.favorite);
-              showToast(target.favorite ? "Retiré des favoris." : "Ajouté aux favoris !");
+              void toggleContactFavorite(target.id, !target.favorite)
+                .then(() => {
+                  showToast(target.favorite ? "Retiré des favoris." : "Ajouté aux favoris !");
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : "Mise à jour favori impossible.");
+                });
             } else if (id === "audio") {
               void requestCall("audio", {
                 contactName: target.name,
@@ -770,8 +785,13 @@ export function ContactsScreen() {
                 subtitle: target.online ? "En ligne" : "Hors ligne"
               });
             } else if (id === "supprimer") {
-              void removeContact(target.id);
-              showToast("Contact supprimé.");
+              void removeContact(target.id)
+                .then(() => {
+                  showToast("Contact supprimé.");
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : "Suppression impossible.");
+                });
             }
           }}
           footerAction={

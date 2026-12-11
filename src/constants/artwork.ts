@@ -39,9 +39,25 @@ export function getArtworkSrc(key: string | undefined): string {
   return found ? found.src : ARTWORK_CATALOG[0].src;
 }
 
+const SAFE_IMAGE_DATA_URL_REGEX =
+  /^data:image\/(jpeg|jpg|png|webp|gif)(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,32}){0,2};base64,[A-Za-z0-9+/=]+$/;
+const SAFE_VIDEO_DATA_URL_REGEX =
+  /^data:video\/(webm|mp4|quicktime|ogg|x-matroska)(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,48}){0,2};base64,[A-Za-z0-9+/=]+$/;
+
+export function resolveSafeImageDataUrl(raw?: string): string {
+  if (!raw || typeof raw !== "string") return "";
+  return SAFE_IMAGE_DATA_URL_REGEX.test(raw) ? raw : "";
+}
+
+export function resolveSafeVideoDataUrl(raw?: string): string {
+  if (!raw || typeof raw !== "string") return "";
+  return SAFE_VIDEO_DATA_URL_REGEX.test(raw) ? raw : "";
+}
+
 export function resolveAvatarSrc(avatarKey?: string, photoDataUrl?: string): string {
-  if (photoDataUrl && photoDataUrl.startsWith("data:image/")) {
-    return photoDataUrl;
+  const safePhoto = resolveSafeImageDataUrl(photoDataUrl);
+  if (safePhoto) {
+    return safePhoto;
   }
   return getArtworkSrc(avatarKey);
 }

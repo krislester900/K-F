@@ -11,7 +11,7 @@ import {
   Zap
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { resolveAvatarSrc } from "../constants/artwork";
+import { resolveAvatarSrc, resolveSafeImageDataUrl, resolveSafeVideoDataUrl } from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import { deleteDump, toggleDumpLike } from "../services/firestoreService";
 import type { Dump } from "../types/models";
@@ -209,10 +209,11 @@ export function StoryViewerModal() {
     ].filter((s): s is Dump => Boolean(s));
 
     for (const s of candidates) {
-      if (s.posterDataUrl) {
+      const safePoster = resolveSafeImageDataUrl(s.posterDataUrl);
+      if (safePoster) {
         const img = new Image();
         img.decoding = "async";
-        img.src = s.posterDataUrl;
+        img.src = safePoster;
       } else if (s.kind === "track" && s.mediaKey.startsWith("yt:")) {
         const id = extractYoutubeVideoId(s.mediaKey.slice(3));
         if (id) {
@@ -245,6 +246,9 @@ export function StoryViewerModal() {
       })
     : "À l'instant";
 
+  const safeStoryVideoSrc = resolveSafeVideoDataUrl(currentStory.videoDataUrl);
+  const safeStoryPosterSrc = resolveSafeImageDataUrl(currentStory.posterDataUrl);
+
   const handleToggleLike = async () => {
     if (!user) return;
     const currentlyLiked = likedDumpIds.has(currentStory.id);
@@ -255,21 +259,35 @@ export function StoryViewerModal() {
       return next;
     });
     triggerPopSound("like");
-    await toggleDumpLike(user.uid, currentStory.id, currentlyLiked);
+    try {
+      await toggleDumpLike(user.uid, currentStory.id, currentlyLiked);
+    } catch (err) {
+      setLikedDumpIds((prev) => {
+        const next = new Set(prev);
+        if (currentlyLiked) next.add(currentStory.id);
+        else next.delete(currentStory.id);
+        return next;
+      });
+      showToast(err instanceof Error ? err.message : "Action impossible pour le moment.");
+    }
   };
 
   const handleDeleteCurrent = async () => {
     const idToDelete = currentStory.id;
     const remaining = currentGroup.stories.filter((s) => s.id !== idToDelete);
-    await deleteDump(idToDelete);
-    triggerPopSound("tap");
-    showToast("Story supprimée.");
-    if (remaining.length === 0) {
-      closeStoryViewer();
-    } else {
-      setStoryIndex((i) => Math.max(0, Math.min(i, remaining.length - 1)));
-      progressRef.current = 0;
-      setProgress(0);
+    try {
+      await deleteDump(idToDelete);
+      triggerPopSound("tap");
+      showToast("Story supprimée.");
+      if (remaining.length === 0) {
+        closeStoryViewer();
+      } else {
+        setStoryIndex((i) => Math.max(0, Math.min(i, remaining.length - 1)));
+        progressRef.current = 0;
+        setProgress(0);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Suppression impossible.");
     }
   };
 
@@ -398,13 +416,13 @@ export function StoryViewerModal() {
         </button>
 
         {/* Visual / Media Content */}
-        {currentStory.videoDataUrl ? (
+        {safeStoryVideoSrc ? (
           <div className="relative w-full h-full max-h-[70dvh] rounded-2xl overflow-hidden border-2 border-white/20 bg-black flex flex-col items-center justify-center">
             <video
               ref={videoRef}
               key={currentStory.id}
-              src={currentStory.videoDataUrl}
-              poster={currentStory.posterDataUrl || undefined}
+              src={safeStoryVideoSrc}
+              poster={safeStoryPosterSrc || undefined}
               autoPlay
               playsInline
               preload="auto"
@@ -426,10 +444,10 @@ export function StoryViewerModal() {
               </div>
             )}
           </div>
-        ) : currentStory.posterDataUrl || currentStory.mediaKey && !ytVideoId ? (
+        ) : safeStoryPosterSrc || (currentStory.mediaKey && !ytVideoId) ? (
           <div className="relative w-full h-full max-h-[70dvh] rounded-2xl overflow-hidden border-2 border-white/25 bg-black flex flex-col items-center justify-center">
             <img
-              src={currentStory.posterDataUrl || resolveAvatarSrc(currentStory.mediaKey)}
+              src={safeStoryPosterSrc || resolveAvatarSrc(currentStory.mediaKey)}
               alt={currentStory.text}
               loading="eager"
               decoding="async"

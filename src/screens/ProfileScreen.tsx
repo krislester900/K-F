@@ -188,6 +188,8 @@ export function ProfileScreen() {
       setPersonaOpen(false);
       setActiveOption(null);
       showToast("Profil sauvegardé !");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Impossible de sauvegarder le profil.");
     } finally {
       setSaving(false);
     }

@@ -43,6 +43,21 @@ service cloud.firestore {
         && (val == '' || val.matches('^https://(www\\.|m\\.|music\\.)?(youtube\\.com|youtu\\.be)/[a-zA-Z0-9_\\-?=&/%]+$'));
     }
 
+    function isValidImageDataUrl(val, maxLen) {
+      return isValidString(val, 0, maxLen)
+        && (val == '' || val.matches('^data:image/(jpeg|jpg|png|webp|gif)(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,32}){0,2};base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidAudioDataUrl(val, maxLen) {
+      return isValidString(val, 0, maxLen)
+        && (val == '' || val.matches('^data:audio/(webm|mp4|ogg|mpeg|wav|aac)(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,48}){0,2};base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidVideoDataUrl(val, maxLen) {
+      return isValidString(val, 0, maxLen)
+        && (val == '' || val.matches('^data:video/(webm|mp4|quicktime|ogg|x-matroska)(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,48}){0,2};base64,[A-Za-z0-9+/=]+$'));
+    }
+
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
         'uid', 'displayName', 'handle', 'bio', 'avatarKey',
@@ -58,7 +73,7 @@ service cloud.firestore {
       && isValidString(data.handle, 1, 32)
       && isValidString(data.bio, 0, 160)
       && isValidString(data.avatarKey, 1, 64)
-      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
+      && (!('photoDataUrl' in data) || isValidImageDataUrl(data.photoDataUrl, 35000))
       && isValidBannerColor(data.bannerColor)
       && isValidString(data.moodTag, 0, 32)
       && (!('thoughtText' in data) || isValidString(data.thoughtText, 0, 140))
@@ -110,7 +125,7 @@ service cloud.firestore {
       && isValidString(data.name, 1, 40)
       && isValidString(data.phone, 3, 30)
       && isValidString(data.avatarKey, 1, 64)
-      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
+      && (!('photoDataUrl' in data) || isValidImageDataUrl(data.photoDataUrl, 35000))
       && data.online is bool
       && data.favorite is bool
       && isValidString(data.note, 0, 80)
@@ -137,15 +152,17 @@ service cloud.firestore {
       && data.memberIds is list
       && data.memberIds.size() >= 1
       && data.memberIds.size() <= 20
+      && data.memberIds[0] is string
       && data.ownerId in data.memberIds
       && isValidString(data.name, 1, 60)
       && isValidString(data.statusText, 0, 80)
       && data.category in ['direct', 'group']
       && isValidString(data.avatarKey, 1, 64)
-      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
+      && (!('photoDataUrl' in data) || isValidImageDataUrl(data.photoDataUrl, 35000))
       && data.memberNames is list
       && data.memberNames.size() <= 20
-      && (!('watcherNames' in data) || (data.watcherNames is list && data.watcherNames.size() <= 20))
+      && (data.memberNames.size() == 0 || data.memberNames[0] is string)
+      && (!('watcherNames' in data) || (data.watcherNames is list && data.watcherNames.size() <= 20 && (data.watcherNames.size() == 0 || data.watcherNames[0] is string)))
       && data.pinned is bool
       && data.unreadCount is int
       && data.unreadCount >= 0
@@ -182,14 +199,14 @@ service cloud.firestore {
       && data.type in ['text', 'sticker', 'audio', 'thought']
       && isValidString(data.text, 0, 1000)
       && isValidString(data.stickerTag, 0, 24)
-      && isValidString(data.stickerFrameClass, 0, 48)
+      && (data.stickerFrameClass == '' || isValidBannerColor(data.stickerFrameClass))
       && isValidString(data.stickerImgKey, 0, 64)
-      && (!('stickerPhotoDataUrl' in data) || isValidString(data.stickerPhotoDataUrl, 0, 35000))
+      && (!('stickerPhotoDataUrl' in data) || isValidImageDataUrl(data.stickerPhotoDataUrl, 35000))
       && data.audioDurationSec is int
       && data.audioDurationSec >= 0
       && data.audioDurationSec <= 300
-      && (!('audioDataUrl' in data) || isValidString(data.audioDataUrl, 0, 60000))
-      && (!('mentions' in data) || (data.mentions is list && data.mentions.size() <= 10))
+      && (!('audioDataUrl' in data) || isValidAudioDataUrl(data.audioDataUrl, 60000))
+      && (!('mentions' in data) || (data.mentions is list && data.mentions.size() <= 10 && (data.mentions.size() == 0 || data.mentions[0] is string)))
       && data.readByOwner is bool
       && data.createdAt is timestamp;
     }
@@ -211,12 +228,12 @@ service cloud.firestore {
       && data.kind in ['note', 'photo', 'mood', 'track', 'video']
       && isValidString(data.text, 1, 280)
       && isValidString(data.mediaKey, 0, 64)
-      && (!('videoDataUrl' in data) || isValidString(data.videoDataUrl, 0, 550000))
-      && (!('posterDataUrl' in data) || isValidString(data.posterDataUrl, 0, 35000))
+      && (!('videoDataUrl' in data) || isValidVideoDataUrl(data.videoDataUrl, 550000))
+      && (!('posterDataUrl' in data) || isValidImageDataUrl(data.posterDataUrl, 35000))
       && (!('videoMeta' in data) || isValidString(data.videoMeta, 0, 80))
       && (!('communityId' in data) || isValidString(data.communityId, 0, 128))
       && (!('communityName' in data) || isValidString(data.communityName, 0, 50))
-      && isValidString(data.accentClass, 1, 48)
+      && isValidBannerColor(data.accentClass)
       && data.likesCount is int
       && data.likesCount >= 0
       && data.likesCount <= 100000
@@ -239,8 +256,8 @@ service cloud.firestore {
       && isValidString(data.description, 0, 180)
       && isValidString(data.topic, 1, 32)
       && isValidString(data.avatarKey, 1, 64)
-      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
-      && isValidString(data.accentClass, 1, 48)
+      && (!('photoDataUrl' in data) || isValidImageDataUrl(data.photoDataUrl, 35000))
+      && isValidBannerColor(data.accentClass)
       && data.membersCount is int
       && data.membersCount >= 0
       && data.membersCount <= 100000
@@ -260,9 +277,9 @@ service cloud.firestore {
       && isValidString(data.ownerId, 1, 128)
       && isValidString(data.creatorName, 1, 40)
       && isValidString(data.tag, 1, 24)
-      && isValidString(data.frameClass, 1, 48)
+      && isValidBannerColor(data.frameClass)
       && isValidString(data.imgKey, 1, 64)
-      && (!('photoDataUrl' in data) || isValidString(data.photoDataUrl, 0, 35000))
+      && (!('photoDataUrl' in data) || isValidImageDataUrl(data.photoDataUrl, 35000))
       && data.shape in ['rounded', 'circle', 'badge']
       && data.rotation is int
       && data.rotation >= -15
@@ -386,7 +403,7 @@ service cloud.firestore {
           (
             request.auth.uid in resource.data.memberIds
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'pinned', 'unreadCount', 'lastMessageText', 'lastMessageSender', 'updatedAt'
+              'watcherNames', 'pinned', 'unreadCount', 'lastMessageText', 'lastMessageSender', 'updatedAt'
             ])
           )
         );
@@ -396,7 +413,7 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow get: if isValidId(salonId) && isValidId(messageId) && isSalonMember(salonId);
-        allow list: if isValidId(salonId) && isSalonMember(salonId);
+        allow list: if isValidId(salonId) && isSalonMember(salonId) && request.query.limit <= 100;
         allow create: if isEmailVerified()
           && isValidId(salonId)
           && isValidId(messageId)
@@ -488,11 +505,12 @@ service cloud.firestore {
         && resource.data.ownerId == request.auth.uid;
 
       match /likes/{likeUserId} {
-        allow get: if isSignedIn() && isValidId(dumpId) && isValidId(likeUserId);
+        allow get: if isOwner(likeUserId) && isValidId(dumpId) && isValidId(likeUserId);
         allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
         allow create: if isEmailVerified()
           && isValidId(dumpId)
           && isOwner(likeUserId)
+          && existsAfter(/databases/$(database)/documents/dumps/$(dumpId))
           && request.resource.data.keys().hasAll(['ownerId', 'createdAt'])
           && request.resource.data.keys().hasOnly(['ownerId', 'createdAt'])
           && request.resource.data.ownerId == request.auth.uid
@@ -553,11 +571,12 @@ service cloud.firestore {
         && resource.data.ownerId == request.auth.uid;
 
       match /members/{memberUserId} {
-        allow get: if isSignedIn() && isValidId(communityId) && isValidId(memberUserId);
+        allow get: if isOwner(memberUserId) && isValidId(communityId) && isValidId(memberUserId);
         allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
         allow create: if isEmailVerified()
           && isValidId(communityId)
           && isOwner(memberUserId)
+          && existsAfter(/databases/$(database)/documents/communities/$(communityId))
           && request.resource.data.keys().hasAll(['ownerId', 'memberName', 'createdAt'])
           && request.resource.data.keys().hasOnly(['ownerId', 'memberName', 'createdAt'])
           && request.resource.data.ownerId == request.auth.uid

@@ -287,11 +287,11 @@ async function searchYoutubeVideos(query: string): Promise<YoutubeSearchResult[]
       signal: controller.signal
     });
 
-    if (!upstream.ok) {
+    if (!upstream.ok || !upstream.url.startsWith("https://www.youtube.com/")) {
       return [];
     }
 
-    const html = await upstream.text();
+    const html = (await upstream.text()).slice(0, 2_000_000);
     const initialData = extractYtInitialData(html);
     if (!initialData) {
       return [];
@@ -308,27 +308,60 @@ async function searchYoutubeVideos(query: string): Promise<YoutubeSearchResult[]
   }
 }
 
-function jsonResponse(payload: unknown, status = 200): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff"
+function applySecurityHeaders(response: Response, extraHeaders?: Record<string, string>): Response {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "SAMEORIGIN");
+  headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  headers.set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()");
+  headers.set("Cross-Origin-Resource-Policy", "same-site");
+  if (extraHeaders) {
+    for (const [key, val] of Object.entries(extraHeaders)) {
+      headers.set(key, val);
     }
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers
   });
 }
 
-async function readBodyUrlOrQuery(request: Request, key: "url" | "query"): Promise<string> {
+function jsonResponse(payload: unknown, status = 200): Response {
+  return applySecurityHeaders(
+    new Response(JSON.stringify(payload), {
+      status,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store"
+      }
+    })
+  );
+}
+
+const MAX_BODY_BYTES = 32 * 1024;
+
+async function readBodyUrlOrQuery(request: Request, key: "url" | "query"): Promise<{ value: string; tooLarge?: boolean }> {
   if (request.method === "GET") {
     const url = new URL(request.url);
-    return url.searchParams.get(key === "url" ? "url" : "q") || "";
+    return { value: url.searchParams.get(key === "url" ? "url" : "q") || "" };
+  }
+  const contentLengthHeader = request.headers.get("Content-Length");
+  if (contentLengthHeader) {
+    const declared = Number(contentLengthHeader);
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+      return { value: "", tooLarge: true };
+    }
   }
   try {
-    const body = (await request.json()) as Record<string, unknown>;
-    return typeof body[key] === "string" ? body[key] : "";
+    const rawText = await request.text();
+    if (rawText.length > MAX_BODY_BYTES) {
+      return { value: "", tooLarge: true };
+    }
+    const body = JSON.parse(rawText) as Record<string, unknown>;
+    return { value: typeof body[key] === "string" ? body[key] : "" };
   } catch {
-    return "";
+    return { value: "" };
   }
 }
 
@@ -337,11 +370,20 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/health") {
+      if (request.method !== "GET") {
+        return jsonResponse({ error: "Méthode non autorisée." }, 405);
+      }
       return jsonResponse({ ok: true });
     }
 
     if (url.pathname === "/api/youtube/resolve") {
-      const rawUrl = await readBodyUrlOrQuery(request, "url");
+      if (request.method !== "GET" && request.method !== "POST") {
+        return jsonResponse({ error: "Méthode non autorisée." }, 405);
+      }
+      const { value: rawUrl, tooLarge } = await readBodyUrlOrQuery(request, "url");
+      if (tooLarge) {
+        return jsonResponse({ error: "Requête trop volumineuse." }, 413);
+      }
       const videoId = parseYoutubeVideoId(rawUrl);
       if (!videoId) {
         return jsonResponse(
@@ -354,7 +396,13 @@ export default {
     }
 
     if (url.pathname === "/api/youtube/search") {
-      const rawQuery = await readBodyUrlOrQuery(request, "query");
+      if (request.method !== "GET" && request.method !== "POST") {
+        return jsonResponse({ error: "Méthode non autorisée." }, 405);
+      }
+      const { value: rawQuery, tooLarge } = await readBodyUrlOrQuery(request, "query");
+      if (tooLarge) {
+        return jsonResponse({ error: "Requête trop volumineuse." }, 413);
+      }
       const cleaned = clampString(rawQuery, 100, "");
       if (cleaned.length < 2) {
         return jsonResponse({ error: "Tape au moins 2 caractères pour chercher une musique." }, 400);
@@ -363,6 +411,11 @@ export default {
       return jsonResponse({ results });
     }
 
-    return env.ASSETS.fetch(request);
+    if (url.pathname.startsWith("/api/")) {
+      return jsonResponse({ error: "Route introuvable." }, 404);
+    }
+
+    const assetResponse = await env.ASSETS.fetch(request);
+    return applySecurityHeaders(assetResponse);
   }
 };

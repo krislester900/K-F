@@ -296,11 +296,11 @@ async function searchYoutubeVideos(query: string): Promise<YoutubeSearchResult[]
       signal: controller.signal
     });
 
-    if (!upstream.ok) {
+    if (!upstream.ok || !upstream.url.startsWith("https://www.youtube.com/")) {
       return [];
     }
 
-    const html = await upstream.text();
+    const html = (await upstream.text()).slice(0, 2_000_000);
     const initialData = extractYtInitialData(html);
     if (!initialData) {
       return [];
@@ -434,6 +434,10 @@ async function startServer() {
 
   app.post("/api/youtube/search", youtubeRateLimit, (req, res) => {
     void handleSearchYoutube(req, res);
+  });
+
+  app.use("/api", (_req: Request, res: Response) => {
+    res.status(404).json({ error: "Route introuvable." });
   });
 
   if (IS_PROD) {

@@ -25,7 +25,13 @@ import {
   type TouchEvent as ReactTouchEvent
 } from "react";
 import { YoutubeSongPicker } from "../components/YoutubeSongPicker";
-import { ARTWORK_CATALOG, FRAME_COLORS, resolveAvatarSrc } from "../constants/artwork";
+import {
+  ARTWORK_CATALOG,
+  FRAME_COLORS,
+  resolveAvatarSrc,
+  resolveSafeImageDataUrl,
+  resolveSafeVideoDataUrl
+} from "../constants/artwork";
 import { useApp } from "../context/AppContext";
 import {
   createCommunity,
@@ -511,6 +517,8 @@ export function DumpScreen() {
       closeLauncher();
       triggerPopSound("send");
       showToast("Communauté créée !");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Impossible de créer la communauté.");
     } finally {
       setPosting(false);
     }
@@ -582,6 +590,8 @@ export function DumpScreen() {
           false
         );
       }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Publication impossible pour le moment.");
     } finally {
       setPosting(false);
     }
@@ -597,13 +607,27 @@ export function DumpScreen() {
       return next;
     });
     triggerPopSound("like");
-    await toggleDumpLike(user.uid, dumpId, currentlyLiked);
+    try {
+      await toggleDumpLike(user.uid, dumpId, currentlyLiked);
+    } catch (err) {
+      setLikedDumpIds((prev) => {
+        const next = new Set(prev);
+        if (currentlyLiked) next.add(dumpId);
+        else next.delete(dumpId);
+        return next;
+      });
+      showToast(err instanceof Error ? err.message : "Action impossible pour le moment.");
+    }
   };
 
   const handleDeleteDump = async (dumpId: string) => {
-    await deleteDump(dumpId);
-    triggerPopSound("tap");
-    showToast("Publication supprimée.");
+    try {
+      await deleteDump(dumpId);
+      triggerPopSound("tap");
+      showToast("Publication supprimée.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Suppression impossible.");
+    }
   };
 
   const handleToggleJoin = async (community: Community) => {
@@ -616,17 +640,31 @@ export function DumpScreen() {
       return next;
     });
     triggerPopSound("like");
-    await toggleCommunityMembership(user.uid, community.id, profile.displayName, isMember);
-    showToast(isMember ? `Tu as quitté ${community.name}.` : `Bienvenue dans ${community.name} !`);
+    try {
+      await toggleCommunityMembership(user.uid, community.id, profile.displayName, isMember);
+      showToast(isMember ? `Tu as quitté ${community.name}.` : `Bienvenue dans ${community.name} !`);
+    } catch (err) {
+      setJoinedCommunityIds((prev) => {
+        const next = new Set(prev);
+        if (isMember) next.add(community.id);
+        else next.delete(community.id);
+        return next;
+      });
+      showToast(err instanceof Error ? err.message : "Impossible de modifier l'adhésion.");
+    }
   };
 
   const handleDeleteCommunity = async (community: Community) => {
-    await deleteCommunity(community.id);
-    if (selectedCommunityId === community.id) {
-      setSelectedCommunityId(null);
+    try {
+      await deleteCommunity(community.id);
+      if (selectedCommunityId === community.id) {
+        setSelectedCommunityId(null);
+      }
+      triggerPopSound("tap");
+      showToast("Communauté supprimée.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Suppression impossible.");
     }
-    triggerPopSound("tap");
-    showToast("Communauté supprimée.");
   };
 
   const canSubmit =
@@ -655,6 +693,8 @@ export function DumpScreen() {
     const isTrackPlaying = playingMusicId === dumpPlayKey;
     const matchedAuthor =
       d.ownerId === user?.uid ? profile : communityUsers.find((u) => u.uid === d.ownerId);
+    const safeVideoSrc = resolveSafeVideoDataUrl(d.videoDataUrl);
+    const safePosterSrc = resolveSafeImageDataUrl(d.posterDataUrl);
 
     return (
       <article
@@ -706,11 +746,11 @@ export function DumpScreen() {
           )}
         </div>
 
-        {d.videoDataUrl ? (
+        {safeVideoSrc ? (
           <div className="w-full border-b-2 border-light-on-background bg-black">
             <video
-              src={d.videoDataUrl}
-              poster={d.posterDataUrl || undefined}
+              src={safeVideoSrc}
+              poster={safePosterSrc || undefined}
               controls
               playsInline
               className="w-full max-h-80 object-cover"
@@ -721,14 +761,14 @@ export function DumpScreen() {
               </div>
             )}
           </div>
-        ) : d.posterDataUrl ? (
+        ) : safePosterSrc ? (
           <div
             onClick={() => allowFullscreenStory && openStoryViewer(d.ownerId, d.id)}
             className={`w-full max-h-80 border-b-2 border-light-on-background overflow-hidden ${
               allowFullscreenStory ? "cursor-pointer" : ""
             }`}
           >
-            <img src={d.posterDataUrl} alt={d.text} className="w-full h-full max-h-80 object-cover" />
+            <img src={safePosterSrc} alt={d.text} className="w-full h-full max-h-80 object-cover" />
           </div>
         ) : ytVideoId ? (
           <div className="p-3.5 bg-light-surface-container-low dark:bg-dark-surface-container border-b-2 border-light-on-background flex items-center justify-between gap-3">
@@ -1591,8 +1631,8 @@ export function DumpScreen() {
                           {preparedVideo && (
                             <div className="flex flex-col gap-2">
                               <video
-                                src={preparedVideo.videoDataUrl}
-                                poster={preparedVideo.posterDataUrl || undefined}
+                                src={resolveSafeVideoDataUrl(preparedVideo.videoDataUrl) || undefined}
+                                poster={resolveSafeImageDataUrl(preparedVideo.posterDataUrl) || undefined}
                                 controls
                                 playsInline
                                 className="w-full h-44 rounded-md object-cover border-2 border-light-on-background bg-black"

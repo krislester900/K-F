@@ -109,6 +109,8 @@ export function StickersScreen() {
       setPersonaOpen(false);
       setActiveOption(null);
       showToast("Sticker enregistré !");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Impossible d'enregistrer le sticker.");
     } finally {
       setSaving(false);
     }
@@ -116,35 +118,43 @@ export function StickersScreen() {
 
   const handleSendToActiveSalon = async (s: Sticker) => {
     if (!user || !profile) return;
-    let targetId = activeSalonId || salons[0]?.id;
-    if (!targetId) {
-      targetId = await createSalon(user.uid, {
-        name: "Mon espace perso",
-        statusText: "Notes, audio & stickers",
-        category: "direct",
-        avatarKey: profile.avatarKey || "kris-mascot",
-        memberNames: []
+    try {
+      let targetId = activeSalonId || salons[0]?.id;
+      if (!targetId) {
+        targetId = await createSalon(user.uid, {
+          name: "Mon espace perso",
+          statusText: "Notes, audio & stickers",
+          category: "direct",
+          avatarKey: profile.avatarKey || "kris-mascot",
+          memberNames: []
+        });
+        setActiveSalonId(targetId);
+      }
+      await sendSalonMessage(user.uid, targetId, profile.displayName, profile.avatarKey, {
+        type: "sticker",
+        text: s.tag,
+        stickerTag: s.tag,
+        stickerFrameClass: s.frameClass,
+        stickerImgKey: s.imgKey,
+        stickerPhotoDataUrl: s.photoDataUrl || "",
+        readByOwner: true
       });
-      setActiveSalonId(targetId);
+      triggerPopSound("sticker");
+      showToast(`Sticker "${s.tag}" envoyé !`);
+      setScreen("salon");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Envoi du sticker impossible.");
     }
-    await sendSalonMessage(user.uid, targetId, profile.displayName, profile.avatarKey, {
-      type: "sticker",
-      text: s.tag,
-      stickerTag: s.tag,
-      stickerFrameClass: s.frameClass,
-      stickerImgKey: s.imgKey,
-      stickerPhotoDataUrl: s.photoDataUrl || "",
-      readByOwner: true
-    });
-    triggerPopSound("sticker");
-    showToast(`Sticker "${s.tag}" envoyé !`);
-    setScreen("salon");
   };
 
   const handleDeleteSticker = async (stickerId: string) => {
-    await deleteSticker(stickerId);
-    triggerPopSound("tap");
-    showToast("Sticker supprimé.");
+    try {
+      await deleteSticker(stickerId);
+      triggerPopSound("tap");
+      showToast("Sticker supprimé.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Suppression du sticker impossible.");
+    }
   };
 
   const openOptions = (section?: StickerOptionId) => {

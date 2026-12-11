@@ -288,9 +288,15 @@ export function SalonScreen() {
     setPeekLoading(true);
     setPeekMessages([]);
     peekSuppressClickRef.current = true;
-    const items = await fetchRecentSalonMessages(salonId, 6);
-    setPeekMessages(items.map(({ id, senderName, text, type }) => ({ id, senderName, text, type })));
-    setPeekLoading(false);
+    try {
+      const items = await fetchRecentSalonMessages(salonId, 6);
+      setPeekMessages(items.map(({ id, senderName, text, type }) => ({ id, senderName, text, type })));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Aperçu indisponible.");
+      setPeekSalonId(null);
+    } finally {
+      setPeekLoading(false);
+    }
   };
 
   const startPeekPress = (salonId: string) => {
@@ -326,17 +332,21 @@ export function SalonScreen() {
       setMobileShowChat(true);
       return;
     }
-    const id = await createSalon(user.uid, {
-      name: "Mon espace perso",
-      statusText: "Notes, audio & bulles",
-      category: "direct",
-      avatarKey: profile?.avatarKey || "kris-mascot",
-      memberNames: []
-    });
-    setActiveSalonId(id);
-    setMobileShowChat(true);
-    triggerPopSound("sticker");
-    showToast("Espace perso prêt !");
+    try {
+      const id = await createSalon(user.uid, {
+        name: "Mon espace perso",
+        statusText: "Notes, audio & bulles",
+        category: "direct",
+        avatarKey: profile?.avatarKey || "kris-mascot",
+        memberNames: []
+      });
+      setActiveSalonId(id);
+      setMobileShowChat(true);
+      triggerPopSound("sticker");
+      showToast("Espace perso prêt !");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Création de l'espace perso impossible.");
+    }
   };
 
   const attachCallMicMeter = (stream: MediaStream | null) => {
@@ -509,52 +519,66 @@ export function SalonScreen() {
       return;
     }
 
-    await sendSalonMessage(user.uid, activeSalon.id, profile.displayName, profile.avatarKey, {
-      type: "audio",
-      text: `Note vocale · ${res.durationSec}s`,
-      audioDurationSec: res.durationSec,
-      audioDataUrl: res.audioDataUrl,
-      readByOwner: settings?.readReceipts ?? true
-    });
-    triggerPopSound("send");
+    try {
+      await sendSalonMessage(user.uid, activeSalon.id, profile.displayName, profile.avatarKey, {
+        type: "audio",
+        text: `Note vocale · ${res.durationSec}s`,
+        audioDurationSec: res.durationSec,
+        audioDataUrl: res.audioDataUrl,
+        readByOwner: settings?.readReceipts ?? true
+      });
+      triggerPopSound("send");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Envoi de la note vocale impossible.");
+    }
   };
 
   const handleSendText = async () => {
     if (!user || !profile || !activeSalon || !draft.trim()) return;
     const text = draft.trim();
     const mentions = extractMentions(text);
+    const wasThought = asThoughtBubble;
     setDraft("");
     setShowMentionBar(false);
 
-    await sendSalonMessage(user.uid, activeSalon.id, profile.displayName, profile.avatarKey, {
-      type: asThoughtBubble ? "thought" : "text",
-      text,
-      mentions,
-      currentWatchers: activeSalon.watcherNames || [],
-      readByOwner: settings?.readReceipts ?? true
-    });
+    try {
+      await sendSalonMessage(user.uid, activeSalon.id, profile.displayName, profile.avatarKey, {
+        type: wasThought ? "thought" : "text",
+        text,
+        mentions,
+        currentWatchers: activeSalon.watcherNames || [],
+        readByOwner: settings?.readReceipts ?? true
+      });
 
-    setAsThoughtBubble(false);
-    triggerPopSound(asThoughtBubble ? "sticker" : "send");
-    if (mentions.length > 0) {
-      showToast(`${mentions.join(", ")} regarde maintenant le salon !`);
-      sendAppNotification(`Mention dans ${activeSalon.name}`, `${mentions.join(", ")} a été mentionné.`, true);
+      setAsThoughtBubble(false);
+      triggerPopSound(wasThought ? "sticker" : "send");
+      if (mentions.length > 0) {
+        showToast(`${mentions.join(", ")} regarde maintenant le salon !`);
+        sendAppNotification(`Mention dans ${activeSalon.name}`, `${mentions.join(", ")} a été mentionné.`, true);
+      }
+    } catch (err) {
+      setDraft(text);
+      showToast(err instanceof Error ? err.message : "Envoi du message impossible.");
     }
   };
 
   const handleSendSticker = async (st: Sticker) => {
     if (!user || !profile || !activeSalon) return;
     setShowStickerDrawer(false);
-    await sendSalonMessage(user.uid, activeSalon.id, profile.displayName, profile.avatarKey, {
-      type: "sticker",
-      text: st.tag,
-      stickerTag: st.tag,
-      stickerFrameClass: st.frameClass,
-      stickerImgKey: st.imgKey,
-      stickerPhotoDataUrl: st.photoDataUrl || "",
-      readByOwner: settings?.readReceipts ?? true
-    });
-    triggerPopSound("sticker");
+    try {
+      await sendSalonMessage(user.uid, activeSalon.id, profile.displayName, profile.avatarKey, {
+        type: "sticker",
+        text: st.tag,
+        stickerTag: st.tag,
+        stickerFrameClass: st.frameClass,
+        stickerImgKey: st.imgKey,
+        stickerPhotoDataUrl: st.photoDataUrl || "",
+        readByOwner: settings?.readReceipts ?? true
+      });
+      triggerPopSound("sticker");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Envoi du sticker impossible.");
+    }
   };
 
   const openSalonOptionsMenu = (directPanel?: string) => {
@@ -593,6 +617,8 @@ export function SalonScreen() {
       setSalonOptionPanel(null);
       triggerPopSound("sticker");
       showToast("Salon mis à jour !");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Mise à jour du salon impossible.");
     } finally {
       setSavingSalonMeta(false);
     }
@@ -661,7 +687,11 @@ export function SalonScreen() {
   const handleDismissWatcher = async (name: string) => {
     if (!activeSalon) return;
     const next = (activeSalon.watcherNames || []).filter((w) => w !== name);
-    await updateSalonMeta(activeSalon.id, { watcherNames: next });
+    try {
+      await updateSalonMeta(activeSalon.id, { watcherNames: next });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Impossible de retirer cet observateur.");
+    }
   };
 
   const handleGroupPhotoUpload = async (file: File | undefined) => {
@@ -696,6 +726,8 @@ export function SalonScreen() {
       setGroupPhotoDataUrl("");
       triggerPopSound("sticker");
       showToast("Groupe créé !");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Création du groupe impossible.");
     } finally {
       setCreatingGroup(false);
     }
@@ -1492,9 +1524,15 @@ export function SalonScreen() {
                     <button
                       type="button"
                       onClick={() => {
-                        void deleteSalon(activeSalon.id);
-                        setConfirmDeleteSalon(false);
-                        setMobileShowChat(false);
+                        void deleteSalon(activeSalon.id)
+                          .then(() => {
+                            setConfirmDeleteSalon(false);
+                            setMobileShowChat(false);
+                            showToast("Salon supprimé.");
+                          })
+                          .catch((err) => {
+                            showToast(err instanceof Error ? err.message : "Suppression du salon impossible.");
+                          });
                       }}
                       className="px-3 py-1 rounded-sm bg-light-error text-white border border-light-on-background font-label text-xs uppercase font-semibold cursor-pointer"
                     >
@@ -1604,7 +1642,11 @@ export function SalonScreen() {
                               <button
                                 type="button"
                                 aria-label="Supprimer"
-                                onClick={() => void deleteSalonMessage(activeSalon.id, msg.id)}
+                                onClick={() => {
+                                  void deleteSalonMessage(activeSalon.id, msg.id).catch((err) => {
+                                    showToast(err instanceof Error ? err.message : "Suppression impossible.");
+                                  });
+                                }}
                                 className="opacity-75 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100 p-1 text-light-error cursor-pointer"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
@@ -2012,8 +2054,14 @@ export function SalonScreen() {
             if (id === "rechercher") {
               setShowInChatSearch((v) => !v);
             } else if (id === "favori") {
-              void updateSalonMeta(activeSalon.id, { pinned: !activeSalon.pinned });
-              showToast(activeSalon.pinned ? "Retiré des favoris." : "Salon épinglé !");
+              const nextPinned = !activeSalon.pinned;
+              void updateSalonMeta(activeSalon.id, { pinned: nextPinned })
+                .then(() => {
+                  showToast(nextPinned ? "Salon épinglé !" : "Retiré des favoris.");
+                })
+                .catch((err) => {
+                  showToast(err instanceof Error ? err.message : "Mise à jour impossible.");
+                });
             } else if (id === "audio") {
               void handleStartCall("audio");
             } else if (id === "video") {

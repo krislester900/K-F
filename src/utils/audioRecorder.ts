@@ -92,7 +92,10 @@ export function toggleVoiceNotePlayback(
   playingVoiceId = msgId;
   notifyVoiceListeners();
 
-  if (audioDataUrl && audioDataUrl.startsWith("data:audio/")) {
+  const SAFE_AUDIO_DATA_URL_REGEX =
+    /^data:audio\/(webm|mp4|ogg|mpeg|wav|aac)(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,48}){0,2};base64,[A-Za-z0-9+/=]+$/;
+
+  if (audioDataUrl && SAFE_AUDIO_DATA_URL_REGEX.test(audioDataUrl)) {
     try {
       const audio = new Audio(audioDataUrl);
       activeAudioEl = audio;

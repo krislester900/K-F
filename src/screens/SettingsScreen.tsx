@@ -96,8 +96,12 @@ export function SettingsScreen() {
   ) => {
     if (!user) return;
     triggerPopSound("tap");
-    await updateUserSettings(user.uid, { [key]: nextVal });
-    showToast(key === "keepScreenAwake" && nextVal ? "Écran maintenu actif." : "Réglage enregistré.");
+    try {
+      await updateUserSettings(user.uid, { [key]: nextVal });
+      showToast(key === "keepScreenAwake" && nextVal ? "Écran maintenu actif." : "Réglage enregistré.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Impossible d'enregistrer ce réglage.");
+    }
   };
 
   const handleEnableNotifs = async () => {
@@ -117,6 +121,8 @@ export function SettingsScreen() {
       setConfirmReset(false);
       triggerPopSound("tap");
       showToast("Données réinitialisées.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Impossible de vider les données.");
     } finally {
       setClearing(false);
     }
