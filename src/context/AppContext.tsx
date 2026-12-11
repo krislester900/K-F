@@ -572,12 +572,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     for (const c of contacts) {
       const matchedSalon = findSalonByPerson(c.name);
-      const matchedUser = communityUsers.find(
-        (u) =>
-          u.displayName.toLowerCase() === c.name.toLowerCase() ||
-          (!!c.phone &&
-            (u.handle || "").replace(/^@/, "").toLowerCase() === c.phone.replace(/^@/, "").toLowerCase())
-      );
+      const matchedUser =
+        (c.userUid && communityUsers.find((u) => u.uid === c.userUid)) ||
+        communityUsers.find(
+          (u) =>
+            u.displayName.toLowerCase() === c.name.toLowerCase() ||
+            (!!c.phone &&
+              (u.handle || "").replace(/^@/, "").toLowerCase() === c.phone.replace(/^@/, "").toLowerCase())
+        );
       list.push({
         id: `contact-${c.id}`,
         name: c.name,
@@ -590,7 +592,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         thoughtMusicTitle: c.thoughtMusicTitle || "",
         thoughtMusicPreset: c.thoughtMusicPreset || "none",
         thoughtMusicUrl: c.thoughtMusicUrl || "",
-        userUid: matchedUser?.uid,
+        userUid: c.userUid || matchedUser?.uid,
         contactId: c.id,
         salonId: matchedSalon?.id
       });

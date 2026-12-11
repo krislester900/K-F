@@ -94,8 +94,13 @@ export function ContactsScreen() {
 
   const handleAddContactFromUser = async (u: UserProfile) => {
     if (!user || addingUserId) return;
-    const alreadyAdded = contacts.some((c) => c.name.toLowerCase() === u.displayName.toLowerCase());
+    const existingContact = contacts.find((c) => c.name.toLowerCase() === u.displayName.toLowerCase());
+    const alreadyAdded = Boolean(existingContact);
     if (alreadyAdded) {
+      // Migrate legacy contacts (created before userUid existed) in place.
+      if (existingContact && !existingContact.userUid) {
+        void updateContactThought(existingContact.id, { userUid: u.uid }).catch(() => {});
+      }
       showToast(`${u.displayName} est déjà dans tes contacts.`);
       return;
     }
@@ -103,6 +108,7 @@ export function ContactsScreen() {
     try {
       await createContact(user.uid, {
         name: u.displayName,
+        userUid: u.uid,
         phone: (u.handle && u.handle.trim().length >= 3 ? u.handle : `@${u.displayName.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20) || "membre"}`),
         avatarKey: u.avatarKey || "kris-mascot",
         photoDataUrl: u.photoDataUrl || "",
@@ -190,6 +196,14 @@ export function ContactsScreen() {
       thoughtMusicTitle: c.thoughtMusicTitle || "",
       thoughtMusicPreset: c.thoughtMusicPreset || "none",
       thoughtMusicUrl: c.thoughtMusicUrl || "",
+      userUid:
+        c.userUid ||
+        otherCommunityUsers.find(
+          (u) =>
+            u.displayName.toLowerCase() === c.name.toLowerCase() ||
+            (!!c.phone &&
+              (u.handle || "").replace(/^@/, "").toLowerCase() === c.phone.replace(/^@/, "").toLowerCase())
+        )?.uid,
       contactId: c.id,
       salonId: matchedSalon?.id
     };
@@ -332,7 +346,11 @@ export function ContactsScreen() {
     try {
       const members = selectedMembers;
       const memberIds = members
-        .map((name) => otherCommunityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid)
+        .map(
+          (name) =>
+            contacts.find((c) => c.name.toLowerCase() === name.toLowerCase())?.userUid ||
+            otherCommunityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid
+        )
         .filter((id): id is string => Boolean(id));
       const salonId = await createSalon(user.uid, {
         name: groupName.trim(),
@@ -364,7 +382,9 @@ export function ContactsScreen() {
         name: c.name,
         avatarKey: c.avatarKey,
         photoDataUrl: c.photoDataUrl,
-        uid: otherCommunityUsers.find((u) => u.displayName.toLowerCase() === c.name.toLowerCase())?.uid
+        uid:
+          c.userUid ||
+          otherCommunityUsers.find((u) => u.displayName.toLowerCase() === c.name.toLowerCase())?.uid
       })),
       ...otherCommunityUsers.map((u) => ({
         name: u.displayName,
@@ -531,6 +551,7 @@ export function ContactsScreen() {
                       c.name,
                       c.avatarKey,
                       c.online ? "En ligne" : "Hors ligne",
+                      c.userUid ||
                       otherCommunityUsers.find(
                         (u) =>
                           u.displayName.toLowerCase() === c.name.toLowerCase() ||

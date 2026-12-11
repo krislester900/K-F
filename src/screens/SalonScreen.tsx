@@ -144,7 +144,20 @@ export function SalonScreen() {
     if (!activeSalon || !user || activeSalon.ownerId !== user.uid) return;
     if (!activeSalon.memberNames || activeSalon.memberNames.length === 0) return;
     const resolvedIds = activeSalon.memberNames
-      .map((name) => communityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid)
+      .map((name) => {
+        const contact = contacts.find((c) => c.name.toLowerCase() === name.toLowerCase());
+        return (
+          contact?.userUid ||
+          communityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid ||
+          (contact?.phone
+            ? communityUsers.find(
+                (u) =>
+                  (u.handle || "").replace(/^@/, "").toLowerCase() ===
+                  contact.phone.replace(/^@/, "").toLowerCase()
+              )?.uid
+            : undefined)
+        );
+      })
       .filter((id): id is string => Boolean(id));
     const missing = resolvedIds.filter((id) => !activeSalon.memberIds.includes(id));
     if (missing.length === 0) return;
@@ -731,7 +744,11 @@ export function SalonScreen() {
     try {
       const members = groupMembers;
       const memberIds = members
-        .map((name) => communityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid)
+        .map(
+          (name) =>
+            contacts.find((c) => c.name.toLowerCase() === name.toLowerCase())?.userUid ||
+            communityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid
+        )
         .filter((id): id is string => Boolean(id));
       const id = await createSalon(user.uid, {
         name: groupTitle.trim(),

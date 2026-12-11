@@ -117,11 +117,12 @@ service cloud.firestore {
         'favorite', 'note', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'ownerId', 'name', 'phone', 'avatarKey', 'photoDataUrl', 'online',
+        'ownerId', 'userUid', 'name', 'phone', 'avatarKey', 'photoDataUrl', 'online',
         'favorite', 'note', 'thoughtText', 'thoughtMusicTitle',
         'thoughtMusicPreset', 'thoughtMusicUrl', 'createdAt', 'updatedAt'
       ])
       && isValidString(data.ownerId, 1, 128)
+      && (!('userUid' in data) || isValidString(data.userUid, 0, 128))
       && isValidString(data.name, 1, 40)
       && isValidString(data.phone, 3, 30)
       && isValidString(data.avatarKey, 1, 64)
@@ -361,7 +362,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'name', 'phone', 'avatarKey', 'photoDataUrl', 'online',
+          'userUid', 'name', 'phone', 'avatarKey', 'photoDataUrl', 'online',
           'favorite', 'note', 'thoughtText', 'thoughtMusicTitle',
           'thoughtMusicPreset', 'thoughtMusicUrl', 'updatedAt'
         ]);

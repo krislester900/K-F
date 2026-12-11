@@ -247,6 +247,7 @@ export async function createContact(
     phone: string;
     avatarKey: string;
     photoDataUrl?: string;
+    userUid?: string;
     online?: boolean;
     note?: string;
     thoughtText?: string;
@@ -263,25 +264,38 @@ export async function createContact(
     input.thoughtMusicPreset === "youtube"
       ? toCanonicalYoutubeUrl(input.thoughtMusicUrl || "").slice(0, FIELD_LIMITS.thoughtMusicUrlMax)
       : "";
+  const payload = {
+    ownerId: uid,
+    userUid: clampStr(input.userUid || "", 128),
+    name: clampStr(input.name, FIELD_LIMITS.contactNameMax) || "Contact",
+    phone: cleanPhone,
+    avatarKey: clampStr(input.avatarKey, 64) || "kris-mascot",
+    photoDataUrl: (input.photoDataUrl || "").slice(0, 35000),
+    online: input.online ?? true,
+    favorite: false,
+    note: clampStr(input.note || "", FIELD_LIMITS.contactNoteMax),
+    thoughtText: clampStr(input.thoughtText || "", FIELD_LIMITS.thoughtTextMax),
+    thoughtMusicTitle: clampStr(input.thoughtMusicTitle || "", FIELD_LIMITS.thoughtMusicTitleMax),
+    thoughtMusicPreset: input.thoughtMusicPreset || "none",
+    thoughtMusicUrl: cleanUrl,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  };
   try {
-    const ref = await addDoc(collection(db, "contacts"), {
-      ownerId: uid,
-      name: clampStr(input.name, FIELD_LIMITS.contactNameMax) || "Contact",
-      phone: cleanPhone,
-      avatarKey: clampStr(input.avatarKey, 64) || "kris-mascot",
-      photoDataUrl: (input.photoDataUrl || "").slice(0, 35000),
-      online: input.online ?? true,
-      favorite: false,
-      note: clampStr(input.note || "", FIELD_LIMITS.contactNoteMax),
-      thoughtText: clampStr(input.thoughtText || "", FIELD_LIMITS.thoughtTextMax),
-      thoughtMusicTitle: clampStr(input.thoughtMusicTitle || "", FIELD_LIMITS.thoughtMusicTitleMax),
-      thoughtMusicPreset: input.thoughtMusicPreset || "none",
-      thoughtMusicUrl: cleanUrl,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
-    });
+    const ref = await addDoc(collection(db, "contacts"), payload);
     return ref.id;
   } catch (error) {
+    // Older deployed rules may not know `userUid` yet: retry once without it
+    // so adding a friend never breaks because of the extra field.
+    if (payload.userUid) {
+      const { userUid: _omit, ...legacyPayload } = payload;
+      try {
+        const ref = await addDoc(collection(db, "contacts"), legacyPayload);
+        return ref.id;
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.CREATE, "contacts");
+      }
+    }
     handleFirestoreError(error, OperationType.CREATE, "contacts");
   }
 }
@@ -295,9 +309,11 @@ export async function updateContactThought(
     thoughtMusicUrl?: string;
     photoDataUrl?: string;
     note?: string;
+    userUid?: string;
   }
 ): Promise<void> {
   const clean: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (updates.userUid !== undefined) clean.userUid = clampStr(updates.userUid, 128);
   if (updates.thoughtText !== undefined) clean.thoughtText = clampStr(updates.thoughtText, FIELD_LIMITS.thoughtTextMax);
   if (updates.thoughtMusicTitle !== undefined) clean.thoughtMusicTitle = clampStr(updates.thoughtMusicTitle, FIELD_LIMITS.thoughtMusicTitleMax);
   if (updates.thoughtMusicPreset !== undefined) clean.thoughtMusicPreset = updates.thoughtMusicPreset;

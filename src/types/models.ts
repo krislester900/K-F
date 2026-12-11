@@ -58,6 +58,7 @@ export interface UserPrivateSettings {
 export interface Contact {
   id: string;
   ownerId: string;
+  userUid?: string;
   name: string;
   phone: string;
   avatarKey: string;
