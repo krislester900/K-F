@@ -27,6 +27,7 @@ import {
 } from "../services/firestoreService";
 import { FIELD_LIMITS, type Contact, type PersonBubbleProfile, type UserProfile } from "../types/models";
 import { compressImageFileToDataUrl } from "../utils/device";
+import { formatPresenceLabel } from "../utils/presence";
 
 export function ContactsScreen() {
   const {
@@ -46,6 +47,13 @@ export function ContactsScreen() {
 
   const contactIsOnline = (c: Contact): boolean =>
     presenceByUid && c.userUid ? (presenceByUid[c.userUid]?.online ?? false) : c.online;
+
+  const contactPresenceLabel = (c: Contact): string => {
+    if (presenceByUid && c.userUid) {
+      return formatPresenceLabel(presenceByUid[c.userUid]) ?? "Hors ligne";
+    }
+    return contactIsOnline(c) ? "En ligne" : "Hors ligne";
+  };
 
   const [searchTerm, setSearchTerm] = useState("");
   const [filterMode, setFilterMode] = useState<"all" | "online" | "favorites">("all");
@@ -193,7 +201,7 @@ export function ContactsScreen() {
     const bubble: PersonBubbleProfile = {
       id: `contact-${c.id}`,
       name: c.name,
-      subtitle: c.note || (contactIsOnline(c) ? "En ligne" : "Hors ligne"),
+      subtitle: contactPresenceLabel(c),
       avatarKey: c.avatarKey,
       photoDataUrl: c.photoDataUrl,
       online: contactIsOnline(c),
@@ -514,6 +522,15 @@ export function ContactsScreen() {
                   <div className="font-body text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">
                     {c.thoughtText ? `« ${c.thoughtText} »` : c.note || c.phone}
                   </div>
+                  <div
+                    className={`mt-0.5 font-label text-[10px] uppercase ${
+                      contactIsOnline(c)
+                        ? "font-bold text-emerald-600 dark:text-emerald-400"
+                        : "text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80"
+                    }`}
+                  >
+                    {contactPresenceLabel(c)}
+                  </div>
                 </div>
               </button>
 
@@ -526,7 +543,7 @@ export function ContactsScreen() {
                     void requestCall("audio", {
                       contactName: c.name,
                       avatarKey: c.avatarKey,
-                      subtitle: contactIsOnline(c) ? "En ligne" : "Hors ligne"
+                      subtitle: contactPresenceLabel(c)
                     })
                   }
                   className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm bg-pop-yellow text-light-on-background border border-light-on-background hover:scale-105 transition-transform cursor-pointer"
@@ -542,7 +559,7 @@ export function ContactsScreen() {
                     void requestCall("video", {
                       contactName: c.name,
                       avatarKey: c.avatarKey,
-                      subtitle: contactIsOnline(c) ? "En ligne" : "Hors ligne"
+                      subtitle: contactPresenceLabel(c)
                     })
                   }
                   className="min-w-[38px] min-h-[38px] flex items-center justify-center rounded-sm bg-pop-pink text-light-on-background border border-light-on-background hover:scale-105 transition-transform cursor-pointer"
@@ -556,7 +573,7 @@ export function ContactsScreen() {
                     void handleStartDirectChat(
                       c.name,
                       c.avatarKey,
-                      contactIsOnline(c) ? "En ligne" : "Hors ligne",
+                      contactPresenceLabel(c),
                       c.userUid ||
                       otherCommunityUsers.find(
                         (u) =>
@@ -845,13 +862,13 @@ export function ContactsScreen() {
               void requestCall("audio", {
                 contactName: target.name,
                 avatarKey: target.avatarKey,
-                subtitle: contactIsOnline(target) ? "En ligne" : "Hors ligne"
+                subtitle: contactPresenceLabel(target)
               });
             } else if (id === "video") {
               void requestCall("video", {
                 contactName: target.name,
                 avatarKey: target.avatarKey,
-                subtitle: contactIsOnline(target) ? "En ligne" : "Hors ligne"
+                subtitle: contactPresenceLabel(target)
               });
             } else if (id === "supprimer") {
               void removeContact(target.id)

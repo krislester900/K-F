@@ -52,6 +52,7 @@ import {
   type ActiveRecorderSession
 } from "../utils/audioRecorder";
 import { MUSIC_PRESETS } from "../utils/musicPlayer";
+import { formatPresenceLabel } from "../utils/presence";
 import { ComicThoughtCloud } from "../components/ComicThoughtCloud";
 
 export function SalonScreen() {
@@ -62,6 +63,7 @@ export function SalonScreen() {
     salons,
     contacts,
     communityUsers,
+    presenceByUid,
     isUserOnline,
     activeSalonId,
     setActiveSalonId,
@@ -186,6 +188,8 @@ export function SalonScreen() {
   );
 
   const activeSalonOtherUid = activeSalon ? getSalonOtherUid(activeSalon) : null;
+  const activeSalonPresence = activeSalonOtherUid ? presenceByUid?.[activeSalonOtherUid] : undefined;
+  const activeSalonPresenceLabel = formatPresenceLabel(activeSalonPresence);
   const activeSalonContact = activeSalonOtherUid
     ? contacts.find((c) => c.userUid === activeSalonOtherUid) ||
       contacts.find(
@@ -1513,9 +1517,15 @@ export function SalonScreen() {
                     />
                     <div className="min-w-0">
                       <h2 className="font-headline text-base sm:text-lg font-bold truncate">{getSalonDisplayName(activeSalon)}</h2>
-                      {activeSalonOtherUid && isUserOnline(activeSalonOtherUid) ? (
-                        <p className="font-label text-[10px] uppercase font-bold text-emerald-600 dark:text-emerald-400 truncate">
-                          En ligne
+                      {activeSalonPresenceLabel ? (
+                        <p
+                          className={`font-label text-[10px] uppercase truncate ${
+                            activeSalonPresence?.online
+                              ? "font-bold text-emerald-600 dark:text-emerald-400"
+                              : "text-light-on-surface-variant dark:text-dark-on-surface-variant"
+                          }`}
+                        >
+                          {activeSalonPresenceLabel}
                         </p>
                       ) : activeSalon.statusText ? (
                         <p className="font-label text-[10px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">

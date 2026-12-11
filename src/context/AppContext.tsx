@@ -56,6 +56,7 @@ import {
   toggleThoughtMusic,
   type ThoughtMusicPreset
 } from "../utils/musicPlayer";
+import { formatPresenceLabel } from "../utils/presence";
 import { playPopSound } from "../utils/sound";
 import { extractYoutubeVideoId } from "../utils/youtube";
 
@@ -667,10 +668,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         presenceByUid && resolvedPresenceUid
           ? (presenceByUid[resolvedPresenceUid]?.online ?? false)
           : c.online;
+      const contactPresenceLabel = resolvedPresenceUid
+        ? formatPresenceLabel(presenceByUid?.[resolvedPresenceUid])
+        : null;
       list.push({
         id: `contact-${c.id}`,
         name: c.name,
-        subtitle: c.note || (contactOnline ? "En ligne" : "Hors ligne"),
+        subtitle: contactPresenceLabel || c.note || (contactOnline ? "En ligne" : "Hors ligne"),
         avatarKey: c.avatarKey,
         photoDataUrl: c.photoDataUrl,
         online: contactOnline,
@@ -692,7 +696,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       list.push({
         id: `user-${u.uid}`,
         name: u.displayName,
-        subtitle: u.moodTag || "Membre",
+        subtitle: formatPresenceLabel(presenceByUid?.[u.uid]) || u.moodTag || "Membre",
         avatarKey: u.avatarKey,
         photoDataUrl: u.photoDataUrl,
         online: presenceByUid ? (presenceByUid[u.uid]?.online ?? false) : true,
