@@ -55,7 +55,7 @@ service cloud.firestore {
 
     function isValidVideoDataUrl(val, maxLen) {
       return isValidString(val, 0, maxLen)
-        && (val == '' || val.matches('^data:video/(webm|mp4|quicktime|ogg|x-matroska)(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,48}){0,2};base64,[A-Za-z0-9+/=]+$'));
+        && (val == '' || val.matches('^data:video/[a-zA-Z0-9.+-]{1,32}(; ?[a-zA-Z0-9-]+=[a-zA-Z0-9._," -]{1,48}){0,2};base64,[A-Za-z0-9+/=]+$'));
     }
 
     function isValidUserProfile(data, userId) {

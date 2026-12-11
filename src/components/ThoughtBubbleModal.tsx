@@ -176,9 +176,19 @@ export function ThoughtBubbleModal() {
       setScreen("salon");
       return;
     }
-    const existing = salons.find(
-      (s) => s.category === "direct" && s.name.toLowerCase() === selectedBubblePerson.name.toLowerCase()
-    );
+    const sharedExisting =
+      selectedBubblePerson.userUid &&
+      salons.find(
+        (s) =>
+          s.category === "direct" &&
+          s.memberIds.includes(user.uid) &&
+          s.memberIds.includes(selectedBubblePerson.userUid as string)
+      );
+    const existing =
+      sharedExisting ||
+      salons.find(
+        (s) => s.category === "direct" && s.name.toLowerCase() === selectedBubblePerson.name.toLowerCase()
+      );
     if (existing) {
       setActiveSalonId(existing.id);
       setSelectedBubblePerson(null);

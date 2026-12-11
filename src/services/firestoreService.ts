@@ -489,11 +489,11 @@ export async function sendSalonMessage(
     salonPatch.watcherNames = nextWatchers;
   }
 
+  // Send the message first: delivery must never depend on the salon preview
+  // update below (a non-owner member's preview patch can be rejected by the
+  // stricter salon rules, which would otherwise block their messages entirely).
   try {
-    // Atomic: the message and the salon preview commit together (or not at all).
-    const batch = writeBatch(db);
-    const messageRef = doc(collection(db, msgPath));
-    batch.set(messageRef, {
+    await addDoc(collection(db, msgPath), {
       ownerId: uid,
       senderName: cleanSender,
       senderAvatarKey: clampStr(senderAvatarKey, 64) || "kris-mascot",
@@ -509,10 +509,15 @@ export async function sendSalonMessage(
       readByOwner: input.readByOwner,
       createdAt: serverTimestamp()
     });
-    batch.update(doc(db, "salons", salonId), salonPatch);
-    await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, msgPath);
+  }
+
+  // Best-effort salon preview for the conversation list: log only, never throw.
+  try {
+    await updateDoc(doc(db, "salons", salonId), salonPatch);
+  } catch (error) {
+    console.error("Salon preview update failed (message was sent):", error instanceof Error ? error.message : String(error));
   }
 }
 

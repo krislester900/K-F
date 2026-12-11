@@ -22,7 +22,8 @@ import {
   createSalon,
   removeContact,
   toggleContactFavorite,
-  updateContactThought
+  updateContactThought,
+  updateSalonMeta
 } from "../services/firestoreService";
 import { FIELD_LIMITS, type Contact, type PersonBubbleProfile, type UserProfile } from "../types/models";
 import { compressImageFileToDataUrl } from "../utils/device";
@@ -123,17 +124,38 @@ export function ContactsScreen() {
 
   const handleStartDirectChat = async (name: string, avatarKey: string, statusText: string, userUid?: string) => {
     if (!user) return;
-    const existing = salons.find(
-      (s) => s.category === "direct" && s.name.toLowerCase() === name.toLowerCase()
-    );
+    const resolvedUid =
+      userUid || otherCommunityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid;
+    // Prefer the salon truly shared with this user (both uids in memberIds)
+    // so both accounts end up in the same conversation, not parallel copies.
+    const sharedExisting =
+      resolvedUid &&
+      salons.find(
+        (s) =>
+          s.category === "direct" &&
+          s.memberIds.includes(user.uid) &&
+          s.memberIds.includes(resolvedUid)
+      );
+    const existing =
+      sharedExisting ||
+      salons.find((s) => s.category === "direct" && s.name.toLowerCase() === name.toLowerCase());
     if (existing) {
+      // Legacy salon owned by me but missing their uid: patch it so they can
+      // actually receive messages in realtime.
+      if (
+        resolvedUid &&
+        existing.ownerId === user.uid &&
+        !existing.memberIds.includes(resolvedUid)
+      ) {
+        void updateSalonMeta(existing.id, {
+          memberIds: Array.from(new Set([...existing.memberIds, resolvedUid]))
+        }).catch(() => {});
+      }
       setActiveSalonId(existing.id);
       triggerPopSound("tap");
       setScreen("salon");
       return;
     }
-    const resolvedUid =
-      userUid || otherCommunityUsers.find((u) => u.displayName.toLowerCase() === name.toLowerCase())?.uid;
     try {
       const salonId = await createSalon(user.uid, {
         name,
@@ -509,7 +531,13 @@ export function ContactsScreen() {
                       c.name,
                       c.avatarKey,
                       c.online ? "En ligne" : "Hors ligne",
-                      otherCommunityUsers.find((u) => u.displayName.toLowerCase() === c.name.toLowerCase())?.uid
+                      otherCommunityUsers.find(
+                        (u) =>
+                          u.displayName.toLowerCase() === c.name.toLowerCase() ||
+                          (!!c.phone &&
+                            (u.handle || "").replace(/^@/, "").toLowerCase() ===
+                              c.phone.replace(/^@/, "").toLowerCase())
+                      )?.uid
                     )
                   }
                   className="flex-1 sm:flex-none min-h-[38px] px-3 py-1.5 rounded-sm bg-light-secondary-container text-light-on-background border border-light-on-background font-label text-[11px] uppercase font-semibold hover:bg-pop-yellow cursor-pointer"

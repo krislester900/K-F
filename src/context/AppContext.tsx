@@ -573,7 +573,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     for (const c of contacts) {
       const matchedSalon = findSalonByPerson(c.name);
       const matchedUser = communityUsers.find(
-        (u) => u.displayName.toLowerCase() === c.name.toLowerCase()
+        (u) =>
+          u.displayName.toLowerCase() === c.name.toLowerCase() ||
+          (!!c.phone &&
+            (u.handle || "").replace(/^@/, "").toLowerCase() === c.phone.replace(/^@/, "").toLowerCase())
       );
       list.push({
         id: `contact-${c.id}`,
@@ -732,14 +735,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setActiveSalonId(opts.salonId);
       } else if (opts?.contactName && uid) {
         const contactName = opts.contactName;
-        const existing = salons.find(
-          (s) => s.category === "direct" && s.name.toLowerCase() === contactName.toLowerCase()
-        );
+        const resolvedUid =
+          opts.userUid || communityUsers.find((u) => u.displayName.toLowerCase() === contactName.toLowerCase())?.uid;
+        const sharedExisting =
+          resolvedUid &&
+          salons.find(
+            (s) =>
+              s.category === "direct" &&
+              s.memberIds.includes(uid) &&
+              s.memberIds.includes(resolvedUid)
+          );
+        const existing =
+          sharedExisting ||
+          salons.find((s) => s.category === "direct" && s.name.toLowerCase() === contactName.toLowerCase());
         if (existing) {
           setActiveSalonId(existing.id);
         } else {
-          const resolvedUid =
-            opts.userUid || communityUsers.find((u) => u.displayName.toLowerCase() === contactName.toLowerCase())?.uid;
           const newId = await createSalon(uid, {
             name: contactName,
             statusText: opts.subtitle || "En ligne",

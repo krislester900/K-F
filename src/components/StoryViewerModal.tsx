@@ -48,7 +48,10 @@ export function StoryViewerModal() {
   const [storyIndex, setStoryIndex] = useState<number>(0);
   const [progress, setProgress] = useState<number>(0);
   const [paused, setPaused] = useState<boolean>(false);
-  const [muted, setMuted] = useState<boolean>(false);
+  // Start muted: browsers block autoplay with sound, so unmuted autoplay
+  // leaves the video frozen on its poster. User can unmute via the button.
+  const [muted, setMuted] = useState<boolean>(true);
+  const [failedVideoId, setFailedVideoId] = useState<string>("");
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const progressRef = useRef<number>(0);
 
@@ -123,6 +126,10 @@ export function StoryViewerModal() {
   const currentGroup = currentGroupIndex >= 0 ? storyGroups[currentGroupIndex] : null;
   const currentStory = currentGroup?.stories[storyIndex] || null;
 
+  const safeStoryVideoSrc = resolveSafeVideoDataUrl(currentStory?.videoDataUrl);
+  const safeStoryPosterSrc = resolveSafeImageDataUrl(currentStory?.posterDataUrl);
+  const showStoryVideo = Boolean(safeStoryVideoSrc) && failedVideoId !== currentStory?.id;
+
   const goNext = useCallback(() => {
     if (!currentGroup) {
       closeStoryViewer();
@@ -165,9 +172,11 @@ export function StoryViewerModal() {
     setProgress(0);
   }, [currentGroup, currentGroupIndex, storyGroups, storyIndex]);
 
-  // Auto-advance timer for non-video stories (and fallback if video has no duration yet)
+  // Auto-advance timer for non-video stories — and as fallback when the
+  // video cannot be played (rejected format / decode error), so the viewer
+  // never freezes forever on a poster.
   useEffect(() => {
-    if (!storyViewerTarget || !currentStory || paused || currentStory.videoDataUrl) return;
+    if (!storyViewerTarget || !currentStory || paused || showStoryVideo) return;
     let raf = 0;
     const startedAt = performance.now() - (progressRef.current / 100) * STORY_DURATION_MS;
     const tick = (now: number) => {
@@ -184,21 +193,26 @@ export function StoryViewerModal() {
     raf = window.requestAnimationFrame(tick);
 
     return () => window.cancelAnimationFrame(raf);
-  }, [storyViewerTarget, currentStory?.id, currentStory?.videoDataUrl, paused, goNext]);
+  }, [storyViewerTarget, currentStory?.id, showStoryVideo, paused, goNext]);
 
-  // Sync video playback with pause/mute
+  // Sync video playback with pause/mute. If the browser rejects play()
+  // (autoplay policy), fall back to muted playback and retry.
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !currentStory?.videoDataUrl) return;
+    if (!v || !showStoryVideo) return;
     v.muted = muted;
     if (paused) {
       v.pause();
-    } else {
-      void v.play().catch(() => {
-        // Autoplay fallback
-      });
+      return;
     }
-  }, [paused, muted, currentStory?.id, currentStory?.videoDataUrl]);
+    void v.play().catch(() => {
+      if (!v.muted) {
+        v.muted = true;
+        setMuted(true);
+        void v.play().catch(() => {});
+      }
+    });
+  }, [paused, muted, currentStory?.id, showStoryVideo, safeStoryVideoSrc]);
 
   // Preload next story media for smoother transitions
   useEffect(() => {
@@ -209,8 +223,15 @@ export function StoryViewerModal() {
     ].filter((s): s is Dump => Boolean(s));
 
     for (const s of candidates) {
+      const safeVideo = resolveSafeVideoDataUrl(s.videoDataUrl);
       const safePoster = resolveSafeImageDataUrl(s.posterDataUrl);
-      if (safePoster) {
+      if (safeVideo) {
+        const vid = document.createElement("video");
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.preload = "auto";
+        vid.src = safeVideo;
+      } else if (safePoster) {
         const img = new Image();
         img.decoding = "async";
         img.src = safePoster;
@@ -245,9 +266,6 @@ export function StoryViewerModal() {
         minute: "2-digit"
       })
     : "À l'instant";
-
-  const safeStoryVideoSrc = resolveSafeVideoDataUrl(currentStory.videoDataUrl);
-  const safeStoryPosterSrc = resolveSafeImageDataUrl(currentStory.posterDataUrl);
 
   const handleToggleLike = async () => {
     if (!user) return;
@@ -346,7 +364,7 @@ export function StoryViewerModal() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {currentStory.videoDataUrl && (
+            {showStoryVideo && (
               <button
                 type="button"
                 aria-label={muted ? "Activer le son" : "Couper le son"}
@@ -416,7 +434,7 @@ export function StoryViewerModal() {
         </button>
 
         {/* Visual / Media Content */}
-        {safeStoryVideoSrc ? (
+        {showStoryVideo ? (
           <div className="relative w-full h-full max-h-[70dvh] rounded-2xl overflow-hidden border-2 border-white/20 bg-black flex flex-col items-center justify-center">
             <video
               ref={videoRef}
@@ -427,6 +445,29 @@ export function StoryViewerModal() {
               playsInline
               preload="auto"
               muted={muted}
+              onError={() => setFailedVideoId(currentStory.id)}
+              onCanPlay={(e) => {
+                if (!paused && e.currentTarget.paused) {
+                  void e.currentTarget.play().catch(() => {});
+                }
+              }}
+              onClick={(e) => {
+                const el = e.currentTarget;
+                if (el.paused) {
+                  setPaused(false);
+                  void el.play().catch(() => {
+                    if (!el.muted) {
+                      el.muted = true;
+                      setMuted(true);
+                      void el.play().catch(() => {});
+                    }
+                  });
+                } else {
+                  setPaused(true);
+                  el.pause();
+                }
+              }}
+              className="w-full h-full object-contain cursor-pointer"
               onTimeUpdate={(e) => {
                 const el = e.currentTarget;
                 if (el.duration && Number.isFinite(el.duration)) {
@@ -436,7 +477,6 @@ export function StoryViewerModal() {
                 }
               }}
               onEnded={goNext}
-              className="w-full h-full object-contain"
             />
             {currentStory.text && (
               <div className="absolute bottom-3 left-3 right-3 p-3 rounded-xl bg-black/70 backdrop-blur-xs border border-white/20 text-center">
